@@ -1,0 +1,3 @@
+#include "rig.h"
+int main(int c,char**a){load(a[1]);if(c>2){char f[99];sprintf(f,"%s.out",a[1]);FILE*h=fopen(f,"rb");fread(P,sizeof(M34),(size_t)2*N*NB,h);fclose(h);}bones();
+ for(int w=0;w<2;w++)for(int s=0;s<2;s++){int o12=0,o20=0,fl=0;float mx=0;int mi=0;for(int i=4;i<N-4;i+=2){V e0=jt(w,i-2,bE[s]),e1=jt(w,i,bE[s]),e2=jt(w,i+2,bE[s]);V b=sub(jt(w,i,bT),jt(w,i-2,bT));float d=len(sub(sub(e1,e0),b))/CM;V h=sub(sub(jt(w,i,bW[s]),jt(w,i-2,bW[s])),b);float hd=len(h)/CM;o12+=d>12;o20+=d>20;V v0=sub(e1,e0),v1=sub(e2,e1);if(d>7&&dot(nrm(v0),nrm(v1))<-.3f)fl++;if(d>mx)mx=d,mi=i;}printf("%s man %d %s: over 12 cm %d, over 20 %d, turns back at speed %d, most %.0f at %d\n",a[1],w,s?"left":"right",o12,o20,fl,mx,mi);}}

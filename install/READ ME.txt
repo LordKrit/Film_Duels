@@ -1,11 +1,33 @@
-FILM DUELS (experimental), 25 Dec 2026, eighth version: real swings, light and heavy strikes, an opponent with rhythm and combinations
+FILM DUELS (experimental), 25 Dec 2026, ninth version: five forms, two against one, Maul with the staff until it breaks
 
 Start:   3 Play Film Duels.bat     (the normal game stays as it is: g_filmCombat is 0 there)
 
 HOW A DUEL STARTS
-You fight as always in Movie Duels. When blades clash with Mace / Palpatine / Sidious, a duel can grow out of it:
+You fight as always in Movie Duels. When blades clash between two who have a form of their own (Mace, Sidious, Dooku,
+Anakin, Vader, Obi-Wan, Qui-Gon, Maul), a duel can grow out of it:
 35 % for the first clash, more with every further clash. Afterwards there are about 6 seconds of normal fighting.
 (g_filmStart 0: every attack starts one)
+
+THE FORMS   they belong to the skeleton, not to one model. Play as whoever you like, against whoever you like.
+  Makashi                     Dooku: one hand, side on and upright, the other hand behind him. Small, exact, he waits for you
+  Djem So                     Anakin, Vader: both hands, everything from the right shoulder and from above, forward
+  Soresu                      Obi-Wan, Qui-Gon: tight and close to the body. He parries more than anybody
+  Juyo with the staff         Maul, and everybody with a double-bladed saber: one end after the other, the whole body turns
+  Juyo with half a staff      Maul after it is cut: low and wide, one hand and two in turn
+  Juyo / Vaapad               Mace and Sidious, as before
+  All of them have the same strikes, parries, evasions and kicks with the same keys, so every form fights every other one.
+  g_filmForm 1-5 gives you another one: 1 Juyo, 2 Makashi, 3 Djem So, 4 Soresu, 5 half a staff. 0: by your character.
+
+TWO AGAINST ONE   Dooku against Obi-Wan and Anakin, Maul against Qui-Gon and Obi-Wan
+  When a second man goes for the one in the duel, he joins. He walks round, looks for his opening and comes in from the
+  side. The man in the middle goes from one to the other, often straight out of the last touch.
+  Against a staff they also strike both at once: Maul stops the one behind him with the other end.
+  You are the one who waits:  left / right: go round     attack: come in     back or jump: step out of it
+  g_filmTwo 0 turns it off.
+
+THE STAFF BREAKS
+  When the guard behind a staff is worn down, the staff can be cut in two (nearly always with a heavy strike).
+  He goes on with the half that is left, in another form. g_filmStaffBreak 0: never.
 
 STRIKES   the blade travels towards the key you hold
   attack + forward            straight down on the head
@@ -75,11 +97,12 @@ THE OPPONENT
     trick              feints, evades, kicks, the Force
     recover            his guard is low: he backs off and gets it back
     finish             your guard is low: everything he has
-  Mace presses and counters, from above. Sidious tricks and evades, from the sides.
+  Mace presses and counters, from above. Sidious tricks and evades, from the sides. Dooku waits and counters.
+  Anakin only knows forward, and hits hard. Obi-Wan is a wall. Maul never stops, and he kicks.
   He learns: the same strike again and again gets parried just in time, and answered.
   He also learns which strike you like to throw after which. Change your combinations.
   If you parry or dodge by rhythm, he breaks it: the blade stays behind him a moment longer.
-  Mace and Sidious each have their own combinations, and keep the ones that work against you.
+  Each of them has his own combinations, and keep the ones that work against you.
   If you only hold block, he feints and kicks. If you only get out of the way, he holds back and feints.
   Standing still or circling gives both of you some guard back, so do not let him rest.
   How good he is follows the difficulty of the game (or set g_filmSkill).
@@ -103,12 +126,20 @@ BLADE LOCK
   The winner breaks his stance, kicks him, or hits him with the hilt (press kick or use to choose).
 
 CONSOLE
-  filmduel spawn          Mace against Palpatine, the whole 38 second film duel. Look at free floor.
+  filmduel fight maul quigon obiwan       the first one alone against the others. Look at free floor.
+  filmduel fight dooku anakin obiwan
+  filmduel fight dooku anakin
+  filmduel fight maul me obiwan           "me" is you, in any place
+                          names: mace sidious dooku anakin obiwan quigon maul, me, or any NPC (md_maul_robed ...)
+  filmduel spawn          Mace against Palpatine, the whole 38 second film duel
   filmduel                you play it with the opponent in front of you
   filmduel stop
 
 SETTINGS
-  g_filmCombat 0/1/2      off / Mace and Sidious / any two with one saber each. Change it before loading a map.
+  g_filmCombat 0/1/2      off / those with a form of their own / everybody. Change it before loading a map.
+  g_filmForm 0            your form (see THE FORMS)
+  g_filmTwo 1/0           a second man may join
+  g_filmStaffBreak 1/0    a staff can be cut
   g_filmStart 1/0         out of a clash, by chance / every attack
   g_filmChance 35         chance (%) for the first clash
   g_filmRest 6            seconds of normal fighting after a duel

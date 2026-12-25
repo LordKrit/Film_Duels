@@ -300,6 +300,7 @@ def build(P,turn=None,adv=.27,start=(0.,0.,0.)):
                     else:          # thrown round and back, the hands lose the guard
                         low=line in'3567';Rc=Q.from_rotvec(np.array([0,-.62 if low else .60,0])+np.array([-.30*lat,0,0]))*Q.from_matrix(Rz(lat*np.radians(58))@gq['Rc'][1]);Rc=Rc.as_matrix();Rp=Rz(lat*np.radians(30))@gq['Rp'][1];g=GPg[1]*np.array([.55,1,1])+[0,lat*.24,-.16];u=nzn(np.array([.1,lat*.75,-.25]));rt=rt+[.30,lat*.10,-.15];F=F+[.24,lat*.04]
                         if line in'148':g=GPg[1]*np.array([.55,1,1])+[0,-lat*(.24 if line=='8' else .10),-.20];u=nzn(np.array([.20,-lat*.85,-.40] if line=='8' else [-.05,-lat*.62,-.60]))
+            if FORM is not None:import forms;F=forms.stance(FORM,F,K)
             dr_,dg_=room(K,role);ex=({'6':.26,'3':.12,'2':.13,'5':.07,'1':-.05,'8':-.02}.get(line,0) if role==1 and K in('s','k','p','b0','b1') else 0);dr_+=ex;dg_+=ex;dr_-={'2':.20,'1':.05,'3':.05,'5':.06}.get(line,0) if role==0 and K in('h','R') else 0;own=OWN(role)@np.array([1.,0,0]);f1=Rz(rot)@own
             for jj in range(t+1 if k else 0,t1+1):fdir[jj,p]=Rz(pm((jj-t)/max(n,1))[1] if sd else rot)@own;DG[jj,p]=dg_*(1-(.0 if not(strike and role==0) else np.exp(-.5*((jj-(t1-APEX-1))/4.2)**2)*(1-max(0,(jj-t1+APEX)/APEX)**2*.0 )) if jj<t1 else 1);DR[jj,p]=dr_
             W=dict(g=g@Rz(rot).T,u=u@Rz(rot).T,Rp=Rz(rot)@Rp,Rc=Rz(rot)@Rc,root=rt@Rz(rot).T+M);Fw=F@Rz(rot)[:2,:2].T+m-dr_*f1[:2];Tw=TT+np.degrees(rot)
@@ -388,11 +389,14 @@ def build(P,turn=None,adv=.27,start=(0.,0.,0.)):
             two[(t+n//2 if k else 0):t1+n//2+1,p]=tw
         if x[0] in('s','k','p','q'):con.append((t1,line,att))
         if K=='kh':con.append((t1,line,att))
-        beats.append(dict(kind=x[0],line=line,how=x[1] if K in'CXLA' or who is not None else None,side=list(sd) if sd else None,swap=int(x[2]) if x[0]=='s' else 0,press=int(press),att=att,t0=t,t1=t1));t=t1
+        beats.append(dict(_=dict(pm=pm,rot=rot,M=M,a=(0. if sd or not strike else a_),near=bool(k and (P[k-1][0]=='s' and K=='s' or (k>1 and P[k-1][0][0] in'VZ' and K=='s')) and strike),ev=ev,pa=pa,who=who),kind=x[0],line=line,how=x[1] if K in'CXLA' or who is not None else None,side=list(sd) if sd else None,swap=int(x[2]) if x[0]=='s' else 0,press=int(press),att=att,t0=t,t1=t1));t=t1
+    aux=dict(lim=lim,top=top,hipl=hipl,reb=reb,DG=DG,DR=DR,fdir=fdir)
+    if FORM is not None:import forms;aux_.update(end=np.ones((T,2)));aux['end']=aux_['end'];forms.restyle(sys.modules[__name__],FORM,tg,w,two,con,beats,aux)
     rb={(t_+5,p_) for t_,p_,_,_ in reb};on=w['g']>0;tg['g'][on]+=(fdir*DG[...,None])[on];on=w['root']>0;tg['root'][on]-=(fdir*DR[...,None])[on]
     for t_,p_,R1,r1 in reb:
         if t_+6<T and w['Rc'][t_+5,p_]==0:tg['Rc'][t_+5,p_]=R1;w['Rc'][t_+5,p_]=.34;tg['root'][t_+5,p_]=r1-fdir[t_,p_]*DR[t_,p_];w['root'][t_+5,p_]=.22
     w['lim'],w['top'],w['hipl']=lim,top,hipl;return T,tg,w,two,con,beats
+FORM=None;BASE=None;aux_={}
 SMO=.22
 AMP=.55
 def prior():
@@ -425,22 +429,31 @@ def solve(T,tg,w,two,con,beats,it=2600,quiet=False):
         if b['kind'] in('s','d','p','q') or b['kind'] in'ulijw':bz[b['t0']+5:b['t1']-3]=1
     BI=np.array([j for b in beats if b['kind']=='L' for j in range(b['t0']+(8 if b['how']==0 else 1),b['t1']+1)],int)
     ix=jnp.arange(T);aj=jnp.array(attk);bz=jnp.array(bz,jnp.float32)
+    ST=FORM=='staff';HO=.27 if ST else .10
+    if FORM is not None:      # the point where the blades meet is given (from the general form), so that every form fits every other one
+        z0=np.load(f'/tmp/vp/{BASE}_fit.npz');zg=z0['g'].astype(float)+[0,0,.035];zu=z0['u'].astype(float);tt=np.unique(np.r_[CI,BI]).astype(int);e0,s0,t0_=[np.array(x) for x in seg(jnp.array(zg[tt,0]),jnp.array(zu[tt,0]),jnp.array(zg[tt,1]),jnp.array(zu[tt,1]))]
+        XP=.5*(zg[tt,0]+zu[tt,0]*s0[:,None]+zg[tt,1]+zu[tt,1]*t0_[:,None]);XT=jnp.array(tt);XP=jnp.array(XP,jnp.float32);XE=jnp.array(aux_['end'][tt],jnp.float32);XW=jnp.array(np.where(np.isin(tt,CI),1.,.35),jnp.float32)
     def loss(p,k):
         q=joints(p);J=q['J'];g=q['g'];u=q['u'];E={};n=T/60.
         E['tar']=((wj['g']*((g-q['sm']-tj['g'])**2).sum(-1)).sum()*260+(wj['u']*((u-tj['u'])**2).sum(-1)).sum()*55+(wj['Rc']*((q['Rc']-tj['Rc'])**2).sum((-1,-2))).sum()*22+(wj['Rp']*((q['Rp']-tj['Rp'])**2).sum((-1,-2))).sum()*22+(wj['root']*((p['root']-tj['root'])**2).sum(-1)).sum()*420)/n
         E['foot']=(((J[:,:,10:12]-ftg)**2).sum()*5000+((nz(J[:,:,12:14]-J[:,:,10:12])[...,:2]-tv*.95)**2).sum()*6+(jnp.maximum(.03-J[:,:,12:14,2],0)**2).sum()*3000)/n*.25
         Rc,Rp=q['Rc'],q['Rp'];d_=nz(p['d']);a=lambda v,R:jnp.einsum('nwji,nwkj->nwki',R,v).reshape(T,2,-1);X=jnp.concatenate([a(d_[:,:,:4],Rc),a(d_[:,:,4:8],Rp)*.5,a((g-q['sm'])[:,:,None],Rc)*1.5,a(u[:,:,None],Rc)*.5,jnp.einsum('nwji,nwjk->nwik',Rp,Rc)[:,:,:,:2].reshape(T,2,-1)*1.5],-1)-mu;Y=X@V_.T;E['pri']=((Y**2)*iv).sum()/n*.0016
         pel=p['root'];E['sm']=((acc(J)**2).sum()*3.2e3+(acc(pel)**2).sum()*1.0e4+(acc(Rc)**2).sum()*360+(acc(Rp)**2).sum()*850+(jrk(pel)**2).sum()*6e3+(hm*acc(g)**2).sum()*2.6e3+(hm*acc(g+u)**2).sum()*3.2e2+(acc(p['clav'])**2).sum()*2.4e3)/n*k['s']
-        lw=J[:,:,4];E['lh']=(wj['lh']*((lw-q['sm']-tj['lh'])**2).sum(-1)).sum()*160/n+(jnp.maximum(.05-J[:,:,8:10,2],0)**2).sum()*3000/n;E['hand']=((jnp.linalg.norm(p['grip'],axis=-1)-.075)**2).sum()*900/n+(tw[...,None]*(lw+d_[:,:,2]*.06-(g-u*.10))**2).sum()*260/n+(1-(nz(p['grip'])*d_[:,:,3]).sum(-1)).sum()*.25/n+(p['clav']**2).sum()*17/n
+        lw=J[:,:,4];E['lh']=(wj['lh']*((lw-q['sm']-tj['lh'])**2).sum(-1)).sum()*160/n+(jnp.maximum(.05-J[:,:,8:10,2],0)**2).sum()*3000/n;E['hand']=((jnp.linalg.norm(p['grip'],axis=-1)-.075)**2).sum()*900/n+(tw[...,None]*(lw+d_[:,:,2]*.06-(g-u*HO))**2).sum()*260/n+(1-(nz(p['grip'])*d_[:,:,3]).sum(-1)).sum()*.25/n+(p['clav']**2).sum()*17/n
         kn=lambda t,s_:((s_-(s_*t).sum(-1,keepdims=True)*t)*(-Rp[...,:,1])).sum(-1);E['bend']=(jnp.maximum(.03+kn(d_[:,:,4],d_[:,:,6]),0)**2+jnp.maximum(.03+kn(d_[:,:,5],d_[:,:,7]),0)**2).sum()*70/n
         E['twist']=(jnp.maximum(HIPL-(Rp[...,0]*Rc[...,0]).sum(-1),0)**2).sum()*60/n+(jnp.maximum(LIM-Rc[...,2,2],0)**2).sum()*60/n+(jnp.maximum(pel[...,2]-TOP,0)**2).sum()*3000/n
         E['near']=((jnp.maximum(.25-jnp.linalg.norm(g-J[:,:,1]+1e-6,axis=-1),0)**2).sum()+(jnp.maximum(.25-jnp.linalg.norm(lw-J[:,:,0]+1e-6,axis=-1),0)**2).sum())*1500/n+(jnp.maximum(-.60-(u*d_[:,:,3]).sum(-1),0)**2).sum()*60/n
         e,s,t=seg(g[CI,0],u[CI,0],g[CI,1],u[CI,1]);E['con']=((e**2).sum()*9000+((s-.6)**2).sum()*1.+((t-.55)**2).sum()*1.)/n*k['c']
+        if FORM is not None:
+            b=XE[...,None]*u[XT];v=XP[:,None]-g[XT];s=(v*b).sum(-1);e=v-b*s[...,None];E['con']=(((e**2).sum(-1)*XW[:,None]).sum()*7000+(jnp.maximum(.38-s,0)**2+jnp.maximum(s-.86,0)**2).sum()*400)/n*k['c']
         # the striker's blade keeps clear of the other body and of his own, before the touch
         def clear(gp,up,lo,hi,r):
             v=hi-lo;ts=jnp.linspace(0,1,7)[None,:,None];S=lo[:,None]+v[:,None]*ts;w_=S-gp[:,None];c=jnp.clip((w_*up[:,None]).sum(-1),0,BL);dd=jnp.linalg.norm(w_-up[:,None]*c[...,None]+1e-6,axis=-1);return jnp.maximum(r-dd,0)**2
         o=[1,0];E['clr']=sum((clear(g[:,w],u[:,w],p['root'][:,o[w]],q['sm'][:,o[w]]+jnp.array([0,0,.24]),.17)*bz[:,None]).sum()*220+clear(g[:,w]+u[:,w]*.12,u[:,w]*.95,p['root'][:,w]-jnp.array([0,0,.15]),q['sm'][:,w]+jnp.array([0,0,.27]),.16).sum()*160 for w in(0,1))/n+sum(clear(g[:,w]+u[:,w]*.12,u[:,w]*.95,q['sm'][:,w]+jnp.array([0,0,.02]),q['sm'][:,w]+Rc[:,w,:,2]*.33,.17).sum()*600 for w in(0,1))/n
-        if len(BI):
+        if ST:   # the other blade of the staff: clear of his own body and legs, of the other man, of the ground
+            q0=g-u*.40;q1=-u*.92;ho=jnp.array([0,0,.15])
+            E['clr2']=sum(clear(q0[:,w],q1[:,w],p['root'][:,w]-ho,q['sm'][:,w]+jnp.array([0,0,.27]),.17).sum()*420+clear(q0[:,w],q1[:,w],J[:,w,6],J[:,w,8],.13).sum()*260+clear(q0[:,w],q1[:,w],J[:,w,7],J[:,w,9],.13).sum()*260+clear(q0[:,w],q1[:,w],J[:,w,8],J[:,w,10],.11).sum()*200+clear(q0[:,w],q1[:,w],J[:,w,9],J[:,w,11],.11).sum()*200+clear(g[:,w]+u[:,w]*.18,u[:,w]*.92,J[:,w,7],J[:,w,9],.12).sum()*200+clear(g[:,w]+u[:,w]*.18,u[:,w]*.92,J[:,w,6],J[:,w,8],.12).sum()*200 for w in(0,1))/n+(jnp.maximum(.05-(q0+q1)[...,2],0)**2).sum()*500/n
+        if len(BI) and FORM is None:
             eb,sb,tb=seg(g[BI,0],u[BI,0],g[BI,1],u[BI,1]);E['bind']=((eb**2).sum()*3000+((sb-.34)**2).sum()*1.5+((tb-.34)**2).sum()*1.5)/n*k['c']
         E['flo']=(jnp.maximum(.06-(g+u*BL)[...,2],0)**2).sum()*400/n
         return sum(E.values()),E
@@ -455,19 +468,23 @@ def solve(T,tg,w,two,con,beats,it=2600,quiet=False):
     p=run(p,dict(s=.12,c=.1),int(it*.35),.02);p=run(p,dict(s=SMO,c=1.),int(it*.65),.012);q=joints(p);e,s,t=seg(q['g'][CI,0],q['u'][CI,0],q['g'][CI,1],q['u'][CI,1])
     if not quiet:
         if len(BI):eb,sb,tb=seg(q['g'][BI,0],q['u'][BI,0],q['g'][BI,1],q['u'][BI,1]);print('lock gap cm',np.percentile(np.linalg.norm(np.array(eb),axis=1)*100,[50,100]).round(1),'on blades',np.array(sb).mean().round(2),np.array(tb).mean().round(2))
+        if FORM is not None:
+            b=np.array(XE)[...,None]*np.array(q['u'])[tt];v_=np.array(XP)[:,None]-np.array(q['g'])[tt];s_=(v_*b).sum(-1);k_=np.isin(tt,CI);print('from the common point cm',np.percentile(np.linalg.norm(v_-b*s_[...,None],axis=-1)[k_]*100,[50,95,100]).round(1),'on blade',np.percentile(s_[k_],[0,50,100]).round(2))
         print('touch gap cm',np.percentile(np.linalg.norm(np.array(e),axis=1)*100,[50,95,100]).round(1),'striker on blade',np.percentile(np.array(s),[5,50,95]).round(2))
     return p,q
 def save(name,T,p,q,two,con,beats):
     q={k:np.array(v).copy() for k,v in q.items()};p={k:np.array(v).copy() for k,v in p.items()}
     for x in(q['J'],q['g'],q['sm'],p['root']):x[...,2]-=.035     # rt.py counts a standing ankle as 0.088 m
     base_=np.array([.185,.105,.50,.285,.255,.42,.41,.17]);np.savez(f'/tmp/vp/{name}_fit.npz',a0=0,two=two,BC=np.ones((T,2)),p_len=np.tile(np.log(L/base_),(2,1)),p_bl=BL,p_cpos=np.zeros((T,2)),**{k:np.array(v) for k,v in q.items()},**{'p_'+k:np.array(v) for k,v in p.items()})
-    json.dump(dict(lock={a+b:.06 for a in '01' for b in 'lr'},contact=[[int(c[0]),1] for c in con],beats=beats,steps=STEPS),open(f'/tmp/vp/{name}.json','w'))
+    [b.pop('_',None) for b in beats];json.dump(dict(form=FORM,lock={a+b:.06 for a in '01' for b in 'lr'},contact=[[int(c[0]),1] for c in con],beats=beats,steps=STEPS),open(f'/tmp/vp/{name}.json','w'))
 if __name__=='__main__':
     import time
+    if len(sys.argv)>4:FORM=sys.argv[4];BASE=sys.argv[5]
     if sys.argv[1]=='test':P=[('G',20),('s','8',0,18),('s','1',0,14),('s','5',0,14),('s','2',1,14),('s','7',0,15),('s','6',1,14),('s','3',0,15),('G',18),('h','1',0,17),('R','1',9),('G',20)]
     elif sys.argv[1]=='hits':P=[('G',30)]+[q for n in NAMES for q in(('h',n,0,LEN[n]+3),('R',n,9),('G',22))]+[('s','8',0,14),('G',15)]
     elif sys.argv[1]=='sides':P=sides()
     elif sys.argv[1]=='l8':P=[('G',20)]+[('s',str(c),int(j%3==2),LEN[c]) for j,c in enumerate('8263751426538147236')]+[('G',20)]
+    elif sys.argv[1]=='ft':P=[('G',20)]+[('s',str(c),int(j%3==2),LEN[c]) for j,c in enumerate('82637514265')]+[('G',20),('X',('M1','S2'),58),('G',24),('H1',(0,0),14),('H2',(0,0),18),('G',16),('H1',(1,1),14),('H2',(1,1),18),('G',16),('K1',1,12),('K2',1,12),('K3',1,12),('K4',1,12),('G',14),('s','1',0,1,12),('s','5',0,1,11),('s','8',0,(1,0),12),('G',22),('X',('M2','S1'),58),('G',24),('u','4',0,12),('Vu','4',4),('s','5',1,10),('p','2',0,12),('Zp','2',3),('s','1',1,10),('s','8',0,14),('L',0,9),('L',1,14),('G',20),('h','5',0,15),('R','5',9),('G',22)]
     elif sys.argv[1]=='wk':P=[('G',20),('K1',1,12),('K2',1,12),('K3',1,12),('K4',1,12),('G',16),('s','8',0,14),('s','5',0,1,11),('s','2',0,1,10),('s','1',0,9),('s','4',1,9),('s','6',1,10),('G',18),('F1',1,8),('T',1,12),('G',26),('K1',0,12),('K2',0,12),('K3',0,12),('K4',0,12),('G',16)]
     elif sys.argv[1]=='st':P=[('G',20)]+[('A',(1,0),15)]*2+[('A',(-1,1),15)]*2+[('G',12),('s','5',0,(1,0),13),('s','2',0,(-1,0),10),('s','1',1,(-1,0),10),('s','4',1,(1,1),10),('s','8',0,(-1,1),12),('s','5',0,10),('G',20)]
     else:P=program()

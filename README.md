@@ -1,13 +1,16 @@
 # Film Duels
 
-An experimental saber combat mod for **Movie Duels** (Jedi Academy, single player). Duels work like a stage rehearsal: every strike is aimed at a line, the other man answers it, and any strike flows into any other. First pair: Mace Windu against Palpatine / Darth Sidious.
+An experimental saber combat mod for **Movie Duels** (Jedi Academy, single player). Duels work like a stage rehearsal: every strike is aimed at a line, the other man answers it, and any strike flows into any other. Mace Windu against Darth Sidious, Dooku against Obi-Wan and Anakin, Maul with his staff against Qui-Gon and Obi-Wan, and any other pairing: the styles belong to the skeleton, not to a model.
 
-State: eighth version, 25 December 2026. **Experimental.** This version was tested in simulated fights and renders, not yet in the running game.
+State: ninth version, 25 December 2026. **Experimental.** This version was tested in simulated fights and renders, not yet in the running game.
 
-Film: [`videos/New swings.mp4`](videos/New%20swings.mp4) (rendered with RendMD outside the game; the fight in it is played by the combat code).
+Films: [`videos/New fight sets.mp4`](videos/New%20fight%20sets.mp4) (plain figures) and [`videos/New swings.mp4`](videos/New%20swings.mp4) (rendered with RendMD). Both were made outside the game; the fights are played by the combat code.
 
 ## What it does
 - **Eight strikes**, one for every direction key, each with its parry. Every strike goes straight into every other one, by either man.
+- **Five forms:** Juyo (Mace, Sidious), Makashi with one hand (Dooku), Djem So (Anakin, Vader), Soresu (Obi-Wan, Qui-Gon), Juyo with the staff (Maul and every double-bladed saber). Any form fights any other one, on any model with Movie Duels' normal skeleton.
+- **Two against one:** the second man goes round, comes in, and against a staff both can strike at once.
+- **The staff breaks:** a worn-down guard can cost Maul half of it. He goes on with one blade and another form.
 - **Light and heavy strikes**, feints, perfect parries, counters, blade locks, broken stances.
 - **Evasions:** duck, lean back, slip aside, leap, full turn, each with a strike out of it. Side step attacks and circling with A and D.
 - **Kick, hilt and Force push** out of a clash.
@@ -17,8 +20,8 @@ Film: [`videos/New swings.mp4`](videos/New%20swings.mp4) (rendered with RendMD o
 Keys, settings and console commands: [`install/READ ME.txt`](install/READ%20ME.txt). How it works inside: [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md).
 
 ## Install
-The clips pack `zzz_zz_zz_zz_zz_film_duels.pk3` (269,614,092 bytes) lies in `install/clips_pack` in three pieces, because GitHub takes no files over 100 MB. The installer puts them together. By hand: run `install/Put the clips pack together.bat`, or on Linux `cat zzz*.pk3.* > zzz_zz_zz_zz_zz_film_duels.pk3`.
-SHA-256: `8b6bf28e8db0a9a110455a47aff25b6ec91eb7217b733dff4d13691f92bd0650`
+The clips pack `zzz_zz_zz_zz_zz_film_duels.pk3` (329,518,194 bytes) lies in `install/clips_pack` in four pieces, because GitHub takes no files over 100 MB. The installer puts them together. By hand: run `install/Put the clips pack together.bat`, or on Linux `cat zzz*.pk3.* > zzz_zz_zz_zz_zz_film_duels.pk3`.
+SHA-256: `c0dd55595ff9a469b584c6d26ee883d4f4fda371edc26d2bcb56c90b7cc20cb5`
 
 **With the MD9-update-dec23 source tree** (the one this was made with): close the game, run `install/2 Install Film Duels.bat`. The two folders at its top have to fit your PC. It builds the game module with Visual Studio, keeps your old files in `GameData\backup-before-film-duels`, and installs. Start with `3 Play Film Duels.bat`, go back with `4 Remove Film Duels.bat`.
 
@@ -37,7 +40,7 @@ The clips pack holds complete animation files (`_humanoid`, `pal_f9`, `plag_face
 ## Folders
 | folder | content |
 |---|---|
-| `install` | installer, clips pack in three pieces, player's guide, game code as zip, RendMD DLL |
+| `install` | installer, clips pack in four pieces, player's guide, game code as zip, RendMD DLL |
 | `source/code`, `source/shared` | the ten changed game files, complete, as in the MD9-update-dec23 tree (`cg_players.cpp` also holds the Face9 eyes and needs that tree's `cg_face.cpp`; for the public source use the patch). The combat is in `code/game/md_filmduel.cpp` |
 | `source/patch` | the same as patches |
 | `tools` | how the animation is made and tested, see [`tools/README.md`](tools/README.md) |
@@ -48,5 +51,5 @@ The clips pack holds complete animation files (`_humanoid`, `pal_f9`, `plag_face
 - Film Duels: LordKrit.
 - Movie Duels: the Movie Duels team; source by [Jacesolaris](https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master), based on OpenJK. The game code is under the GPL v2 ([`LICENSE.txt`](LICENSE.txt)).
 - The animation files in the clips pack contain Movie Duels' own animations; the Film Duels clips are added behind them.
-- Reference for the movement: the film rehearsals of Revenge of the Sith, and Mike Starwalker's Form VII choreography tutorial. No footage of either is in this repository; in two older films the corner that showed it is covered.
+- Reference for the movement: the film rehearsals of Revenge of the Sith, Mike Starwalker's Form VII choreography tutorial, tutorials and stage fights of Obi-Wan against Maul and Anakin against Dooku, and the duel of The Phantom Menace. No footage of either is in this repository; in two older films the corner that showed it is covered.
 - Not affiliated with Lucasfilm, Disney or Activision.

@@ -10,6 +10,16 @@ static void rise(int w,int i,float dz){M34 keep[2][16];int id[2][16],n[2]={0,0};
  shift(w,i,bP,v(0,0,dz));
  for(int f=0;f<2;f++){V H=jt(w,i,LH[f]),K=jt(w,i,LK[f]),T=jt(w,i,LA[f]);float U=len(sub(K,H)),L=len(sub(T,K));V h=sub(A[f],H);float d=fminf(len(h),.996f*(U+L));V n_=nrm(h);float x=(U*U-L*L+d*d)/(2*d),r=sqrtf(fmaxf(U*U-x*x,.001f));V o=sub(K,H);o=nrm(sub(o,mul(n_,dot(o,n_))));V k=add(H,add(mul(n_,x),mul(o,r)));
   aim(w,i,LH[f],H,K,k);aim(w,i,LK[f],jt(w,i,LK[f]),jt(w,i,LA[f]),A[f]);for(int j=0;j<n[f];j++)memcpy(m(w,i,id[f][j]),keep[f][j],sizeof(M34));}}
+// the elbow on its circle: the way with the least movement that stays near the wanted direction and out of the body (best path over the whole clip)
+#define KA 72
+static void path(int w,int s,float*t,V*D0,V*D1){float*C=malloc(4*KA),*C2=malloc(4*KA);signed char*bk=malloc((size_t)N*KA);static V E0[KA],E1[KA];float ca[KA],sa[KA];for(int k=0;k<KA;k++)ca[k]=cosf(k*6.283185f/KA),sa[k]=sinf(k*6.283185f/KA);
+ for(int i=0;i<N;i++){Arm x=arm(w,i,s,6);V h=sub(x.H,x.S),n=nrm(h);float U=len(sub(x.E,x.S)),L=len(sub(x.H,x.E)),d=fminf(len(h),.995f*(U+L)),mm=(U*U-L*L+d*d)/(2*d),r=sqrtf(fmaxf(U*U-mm*mm,.01f));V so=sub(x.S,x.mid);
+  for(int k=0;k<KA;k++){V e=add(add(so,mul(n,mm)),mul(add(mul(D0[i],ca[k]),mul(D1[i],sa[k])),r));e=v(dot(e,x.out)/CM,dot(e,x.up)/CM,dot(e,x.fw)/CM);E1[k]=e;float dv=1-cosf(k*6.283185f/KA-t[i]),rr=r/CM;float in=0;if(e.y<-6){float q=sqrtf(e.x*e.x/(24*24.f)+e.z*e.z/(19*19.f));if(q<1)in=(1-q)*(1-q)*260;}
+   float up=fmaxf(0,e.y-6);C2[k]=7.f*dv*rr*rr/150+in+up*up*.02f;}
+  if(!i){memcpy(C,C2,4*KA);memcpy(E0,E1,sizeof E1);continue;}
+  float C3[KA];for(int k=0;k<KA;k++){float b=1e30f;int bi=0;for(int j=0;j<KA;j++){V q=sub(E1[k],E0[j]);float z=C[j]+.45f*dot(q,q);if(z<b){b=z;bi=j;}}C3[k]=b+C2[k];bk[(size_t)i*KA+k]=bi;}memcpy(C,C3,4*KA);memcpy(E0,E1,sizeof E1);}
+ int k=0;for(int j=1;j<KA;j++)if(C[j]<C[k])k=j;for(int i=N-1;i>=0;i--){t[i]=k*6.283185f/KA;if(i)k=bk[(size_t)i*KA+k];}
+ for(int i=1;i<N;i++)t[i]=t[i-1]+remainderf(t[i]-t[i-1],6.283185f);free(C);free(C2);free(bk);}
 int main(int c,char**a){load(a[1]);bones();int hang[2]={B("rhang_tag_bone"),B("lhang_tag_bone")};   // the hilt hangs from the forearm in this skeleton, not from the hand
  LH[0]=B("lfemurYZ");LH[1]=B("rfemurYZ");LK[0]=B("ltibia");LK[1]=B("rtibia");LA[0]=B("ltalus");LA[1]=B("rtalus");int cran=B("cranium"),cerv=B("cervical");
  int touch[4096],nt=0;for(int k=0;k<nbt;k++)if(strchr("skpq",bt[k].k[0])&&(!bt[k].k[1]||!strcmp(bt[k].k,"kh")))touch[nt++]=bt[k].t1;
@@ -28,13 +38,12 @@ int main(int c,char**a){load(a[1]);bones();int hang[2]={B("rhang_tag_bone"),B("l
     float one=ss((len(sub(jt(w,i,bW[0]),jt(w,i,bW[1])))-8)/5),want=(1-one)*(s?0:10*.0174533f)+one*clampf(atan2f(dot(p,w1),dot(p,w0)),-.6f,1.4f);
     {V pg=add(add(mul(x.out,.6f-.25f*a_+.1f*v_),mul(x.up,-.35f-.2f*a_-.3f*v_)),mul(x.fw,-.1f-.5f*a_+.75f*o+.25f*v_));float g_=clampf(atan2f(dot(pg,w1),dot(pg,w0)),-.5f,1.75f);want+=(g_-want)*slow[i]*.85f;}   // the strike: the direction measured on the professional clips (p. 99)
     float A=(20+25*free_[i])*.0174533f,kk=sqrtf(fmaxf(1-nu*nu,1e-4f)),q=(mm*nu+U*cosf(A))/(r*kk);float lo=b>.2f||q>=1?0:q<=-1?1.6f:acosf(q);lo=fminf(lo,1.6f)*ss((x.flex-22)/18)*(1-hang);if(want<lo)want=lo;t[i]=want;w_[i]=ss((x.flex-6)/14);}
-   {float*k=W1();for(int i=0;i<N;i++){float q=t[i];for(int j=-4;j<=4;j++)if(i+j>=0&&i+j<N&&t[i+j]>q)q=t[i+j];k[i]=q;}memcpy(t,k,4*N);free(k);}smooth(t,N,3.6f);
-   for(int q=0;q<400;q++){int any=0;for(int i=1;i<N;i++){float lim=.10f+.10f*slow[i],e=t[i]-t[i-1];if(fabsf(e)>lim){float h=.5f*(e-(e>0?lim:-lim))*.98f;t[i-1]+=h;t[i]-=h;any=1;}}if(!any)break;}smooth(t,N,1.5f);
+   path(w,s,t,D0,D1);
    // where the hand passes close to the shoulder the circle turns wildly: there the elbow itself takes the short, smooth way (seen from the chest)
    V*W_=calloc(N,sizeof(V)),*Z=calloc(N,sizeof(V));float*fo=W1();
    for(int i=0;i<N;i++){Arm x=arm(w,i,s,6);V h=sub(x.H,x.S),n=nrm(h);float U=len(sub(x.E,x.S)),L=len(sub(x.H,x.E)),d=fminf(len(h),.995f*(U+L)),mm=(U*U-L*L+d*d)/(2*d),r=sqrtf(fmaxf(U*U-mm*mm,.01f));V go=add(mul(D0[i],cosf(t[i])),mul(D1[i],sinf(t[i])));go=nrm(sub(go,mul(n,dot(go,n))));V e=add(mul(n,mm),mul(go,r));Z[i]=v(dot(e,x.out),dot(e,x.up),dot(e,x.fw));fo[i]=ss((.72f-x.reach)/.30f);}
    {float*k=W1();for(int i=0;i<N;i++)for(int j=-7;j<=7;j++)if(i+j>=0&&i+j<N&&fo[i+j]>k[i])k[i]=fo[i+j];memcpy(fo,k,4*N);free(k);}smooth(fo,N,3);
-   for(int i=0;i<N;i++){float sg=.8f+5.2f*fo[i],t_=0;V q=v(0,0,0);int R=(int)(3*sg)+1;for(int j=-R;j<=R;j++){int q_=i+j<0?0:i+j>=N?N-1:i+j;float k=expf(-.5f*j*j/(sg*sg));q=add(q,mul(Z[q_],k));t_+=k;}W_[i]=mul(q,1/t_);}
+   for(int i=0;i<N;i++){float sg=2.2f+2.0f*fo[i],t_=0;V q=v(0,0,0);int R=(int)(3*sg)+1;for(int j=-R;j<=R;j++){int q_=i+j<0?0:i+j>=N?N-1:i+j;float k=expf(-.5f*j*j/(sg*sg));q=add(q,mul(Z[q_],k));t_+=k;}W_[i]=mul(q,1/t_);}
    for(int i=0;i<N;i++){Arm x=arm(w,i,s,6);V n=nrm(sub(x.H,x.S)),u=sub(x.E,x.S);u=sub(u,mul(n,dot(u,n)));if(len(u)<.05f)continue;V go=add(add(mul(x.out,W_[i].x),mul(x.up,W_[i].y)),mul(x.fw,W_[i].z));go=sub(go,mul(n,dot(go,n)));if(len(go)<.02f)continue;go=nrm(go);float an=atan2f(dot(cross(u,go),n),dot(u,go));
      M34 keep[64];int id[64],q=0;for(int b=0;b<NB;b++)if(below(b,bW[s])||b==hang[s]||below(b,hang[s])){id[q]=b;memcpy(keep[q++],m(w,i,b),sizeof(M34));}
      turn(w,i,bH[s],n,an,x.S);for(int j=0;j<q;j++)memcpy(m(w,i,id[j]),keep[j],sizeof(M34));if(fabsf(an)>most)most=fabsf(an);moved+=fabsf(an);cnt++;}

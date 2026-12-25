@@ -10,6 +10,28 @@
 - **The pose at each touch is always the same per line and role.** So any line goes into any other one, struck by the same man or by the one who parried: 8 from guard, 128 transitions, 8 ways back to guard, 8 strikes that land. The game never searches for a pose.
 - Both men play the same frame of two clips: `BOTH_STRIKES_ONE` (239693) and `BOTH_STRIKES_TWO` (251781), 12088 frames each at 30 a second. `ext_data/filmduel/strikes.fdl` says which frames are which strike.
 
+### Forms belong to the skeleton
+A form is the same set of strikes on the same time line, with its own body. All forms share the frames, the way over the floor, and the points where the blades meet. So one table is enough, any form can fight any other one, and any model can use any form.
+
+| form | clips | who | body, taken from the footage and the measured professional clips |
+|---|---|---|---|
+| Juyo / Vaapad | `BOTH_STRIKES_ONE/TWO` | Mace, Sidious | as before |
+| Makashi | `BOTH_MAKASHI_ONE/TWO` | Dooku | one hand, chest 40 to 55 degrees side on, narrow upright stance (hips 97 %), the free hand behind the hip, small chest turn |
+| Djem So | `BOTH_DJEMSO_ONE/TWO` | Anakin, Vader | two hands, wind-up at the right shoulder with the chest 70 degrees round, leans into the strike |
+| Soresu | `BOTH_SORESU_ONE/TWO` | Obi-Wan, Qui-Gon | two hands, short wind-ups close to the body, 30 to 36 degrees of chest; waits with the blade over the head and the left hand forward |
+| Juyo, staff | `BOTH_MAULSTAFF_ONE/TWO` | Maul, any double-bladed saber | strikes from the right with the right hand's end, from the left with the other one; the chest swings from 60 degrees left to 50 right |
+| Juyo, half a staff | `BOTH_MAULBROKEN_ONE/TWO` | Maul after the staff is cut | low and wide, one hand and two hands in turn |
+
+`LearnForm` picks it: two lit blades = staff, `SABER_SINGLE_MAUL` = half a staff, then who he is (model or NPC name), then his saber style. `g_filmForm` 1 to 5 overrides it for the player. Models with a skeleton file of their own (`pal_f9`, `plag_face9`) have the first set only.
+
+### Two against one
+`Duel::hub` is the man who stands alone, `third` the one who waits. The pair fights as always; the third man plays circling and waiting pieces as if he were in a duel with the hub, a step further out (`ThirdStep`). After a touch, in a pause or during a blade lock, `Changes` hands over: either he comes in out of his guard, or the hub goes on into him straight out of the last touch. Turning takes 130 ms + 1.7 ms per degree (`Turn`).
+
+**Both at once** (`TryTwin`): when the man with the staff strikes, the other end stands behind him. `twin touch line x y yaw` in `strikes.fdl` says for each of his strikes which strike of a second man meets that end, and where he has to stand. Calculated by `tools/c/twin.c` for 594 of the 596 touches.
+
+### The staff breaks
+`CutStaff`: when a guard behind a staff is broken (90 % by a heavy strike, else 45 to 70 %), the saber becomes its `brokenSaber1`, as in Movie Duels' own saber wear, and he goes on in the other form.
+
 ### `strikes.fdl`
 `strike line from swap who first touch last` - `from` -1 is the guard, `swap` 1 when the man who parried strikes now.
 Others: `out`, `land`, `dodge` (second number: the frame of the parry they replace), `press` (drives him back), `break`, `lock`, `circle`, `exit`, `evade` (kinds 0 duck, 1 lean back, 2 slip aside, 3 leap, 4 turn away), `riposte`, `knee`, `retreat`, `hold`, `shove` (0 Force push, 1 kick, 2 hilt), `recover`, `tumble`, `parry`, `answer`, `stepl` / `stepr` (the striker steps to his side), `sidel` / `sider` (the parrying man does), `strafe`, `contact`, and `p` = the way over the floor.
@@ -23,7 +45,7 @@ Others: `out`, `land`, `dodge` (second number: the frame of the parry they repla
 - **Broken stance:** guard worn down, counter parried perfectly, or lost blade lock. The next strike cannot be parried.
 
 ### The opponent
-- **Moods** of 3.5 to 7.5 s: press, wait and counter, trick, recover, finish. `ByMood` gives the odds of everything he does. Mace presses and counters, Sidious tricks and evades.
+- **Moods** of 3.5 to 7.5 s: press, wait and counter, trick, recover, finish. `ByMood` gives the odds of everything he does. `styles` holds the taste of each man: Mace presses and counters, Sidious tricks and evades, Dooku waits and counters, Anakin presses with heavy strikes, Obi-Wan parries, Maul never stops and kicks.
 - **Skill** 0..1 from the difficulty, or `g_filmSkill` 1..5.
 - **Memory:** your lines, which strike follows which, whether you hold block, tap it or evade, and what worked for him.
 - **Combinations:** four for each man, those that work are used more often. They start light and end heavy.
@@ -70,3 +92,4 @@ This version in the running game; how fair the held wind-ups feel; how often rea
 | 6 | the opponent: moods, skill, memory, feints |
 | 7 | side steps, circling, real footwork, heads on the opponent (`Rehearsal moves.mp4`) |
 | 8 | swings from behind the back, light and heavy strikes, combinations, held wind-ups (`New swings.mp4`) |
+| 9 | five forms on the skeleton, two against one, the staff and how it breaks (`New fight sets.mp4`) |
