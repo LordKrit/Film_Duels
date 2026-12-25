@@ -16,6 +16,8 @@ static int col(const char*c,const unsigned char*p){int h,s,v;hsv(p,&h,&s,&v);
   if(!strcmp(c,"blue"))return h>=185&&h<=245&&s>95&&v>150;
   if(!strcmp(c,"yellow"))return h>=26&&h<=64&&s>110&&v>205;
   if(!strcmp(c,"green"))return h>=80&&h<=165&&s>60&&v>150;
+  if(!strcmp(c,"aqua"))return h>=130&&h<=219&&s>40&&v>105;
+  if(!strcmp(c,"mag"))return (h>=252||h<=14)&&s>45&&v>105;
   if(!strcmp(c,"pink"))return (h>=300||h<=14)&&s>70&&v>140;return 0;}
 static float smp(const float*S,float x,float y){int i=(int)(x+.5f),j=(int)(y+.5f);return i<0||j<0||i>=W||j>=H?-.1f:S[j*W+i];}
 static float ray(const float*S,float qx,float qy,float a,float tor,float gap,float*r0,float*r1,float maxl){

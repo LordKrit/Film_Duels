@@ -2,13 +2,15 @@
 
 An experimental saber combat mod for **Movie Duels** (Jedi Academy, single player). Duels work like a stage rehearsal: every strike is aimed at a line, the other man answers it, and any strike flows into any other. Mace Windu against Darth Sidious, Dooku against Obi-Wan and Anakin, Maul with his staff against Qui-Gon and Obi-Wan, and any other pairing: the styles belong to the skeleton, not to a model.
 
-State: ninth version, 25 December 2026. **Experimental.** This version was tested in simulated fights and renders, not yet in the running game.
+State: tenth version, 25 December 2026. **Experimental.** This version was tested in simulated fights and renders, not yet in the running game.
 
-Films: [`videos/New fight sets.mp4`](videos/New%20fight%20sets.mp4) (plain figures) and [`videos/New swings.mp4`](videos/New%20swings.mp4) (rendered with RendMD). Both were made outside the game; the fights are played by the combat code.
+Films: [`videos/Hard moves.mp4`](videos/Hard%20moves.mp4) (tenth version, plain figures), [`videos/New fight sets.mp4`](videos/New%20fight%20sets.mp4) (ninth) and [`videos/New swings.mp4`](videos/New%20swings.mp4) (rendered with RendMD). Both were made outside the game; the fights are played by the combat code.
 
 ## What it does
 - **Eight strikes**, one for every direction key, each with its parry. Every strike goes straight into every other one, by either man.
 - **Five forms:** Juyo (Mace, Sidious), Makashi with one hand (Dooku), Djem So (Anakin, Vader), Soresu (Obi-Wan, Qui-Gon), Juyo with the staff (Maul and every double-bladed saber). Any form fights any other one, on any model with Movie Duels' normal skeleton.
+- **Hard moves:** leaps, turning strikes, a guard beaten open, kicks, fists and the Force that put a man on the floor, the fight down there, and a breakout of the blade lock for every character.
+- **After the duel** each one goes back into the stance of his form.
 - **Two against one:** the second man goes round, comes in, and against a staff both can strike at once.
 - **The staff breaks:** a worn-down guard can cost Maul half of it. He goes on with one blade and another form.
 - **Light and heavy strikes**, feints, perfect parries, counters, blade locks, broken stances.
@@ -20,8 +22,8 @@ Films: [`videos/New fight sets.mp4`](videos/New%20fight%20sets.mp4) (plain figur
 Keys, settings and console commands: [`install/READ ME.txt`](install/READ%20ME.txt). How it works inside: [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md).
 
 ## Install
-The clips pack `zzz_zz_zz_zz_zz_film_duels.pk3` (329,518,194 bytes) lies in `install/clips_pack` in four pieces, because GitHub takes no files over 100 MB. The installer puts them together. By hand: run `install/Put the clips pack together.bat`, or on Linux `cat zzz*.pk3.* > zzz_zz_zz_zz_zz_film_duels.pk3`.
-SHA-256: `c0dd55595ff9a469b584c6d26ee883d4f4fda371edc26d2bcb56c90b7cc20cb5`
+The clips pack `zzz_zz_zz_zz_zz_film_duels.pk3` (357,033,927 bytes) lies in `install/clips_pack` in four pieces, because GitHub takes no files over 100 MB. The installer puts them together. By hand: run `install/Put the clips pack together.bat`, or on Linux `cat zzz*.pk3.* > zzz_zz_zz_zz_zz_film_duels.pk3`.
+SHA-256: `cc617df1a28e04799c57238e2d29ed551b228234b4b7ce92c3c2656d2b370fce`
 
 **With the MD9-update-dec23 source tree** (the one this was made with): close the game, run `install/2 Install Film Duels.bat`. The two folders at its top have to fit your PC. It builds the game module with Visual Studio, keeps your old files in `GameData\backup-before-film-duels`, and installs. Start with `3 Play Film Duels.bat`, go back with `4 Remove Film Duels.bat`.
 

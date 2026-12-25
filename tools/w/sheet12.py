@@ -1,0 +1,4 @@
+# sheet12.py NAME STEP OUT.jpg COLS : stills of a pkl film on one sheet
+import sys,re,subprocess,numpy as np,cv2;A_=sys.argv[:];src=open('/tmp/duel/w/scene.py').read();st=int(A_[2]);k=src.index("    lab=' and '");k2=src.index("    open('/tmp/fg/scene_");NM='/tmp/fg/sheet_%s.bin'%A_[1]
+body=src[:k2]+"    a_=a_[::%d]\n    open(NM,'wb').write(np.array([len(a_),n],'<i4').tobytes()+a_.tobytes());r=subprocess.run(['/tmp/fg/fvn',NM,'480','270'],stdout=subprocess.PIPE).stdout;f=np.frombuffer(r,np.uint8).reshape(-1,270,480,3)[:,:,:,::-1]\n    for i,x in enumerate(f):x=x.copy();cv2.putText(x,'%%s %%d'%%(s.get('name',q),i*%d),(6,20),0,.6,(0,255,255),1,cv2.LINE_AA);IM.append(x)\n"%(st,st)
+sys.argv=[A_[0],A_[1],'x'];IM=[];exec(compile(body,'scene','exec'));C=int(A_[4]);IM+=[np.zeros_like(IM[0])]*(-len(IM)%C);cv2.imwrite(A_[3],np.vstack([np.hstack(IM[i:i+C]) for i in range(0,len(IM),C)]));print(len(IM))

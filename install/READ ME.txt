@@ -1,4 +1,4 @@
-FILM DUELS (experimental), 25 Dec 2026, ninth version: five forms, two against one, Maul with the staff until it breaks
+FILM DUELS (experimental), 25 Dec 2026, tenth version: kicks, fists, falls, leaps, breakouts for every character, stances after the duel
 
 Start:   3 Play Film Duels.bat     (the normal game stays as it is: g_filmCombat is 0 there)
 
@@ -21,6 +21,8 @@ THE FORMS   they belong to the skeleton, not to one model. Play as whoever you l
 TWO AGAINST ONE   Dooku against Obi-Wan and Anakin, Maul against Qui-Gon and Obi-Wan
   When a second man goes for the one in the duel, he joins. He walks round, looks for his opening and comes in from the
   side. The man in the middle goes from one to the other, often straight out of the last touch.
+  He also gets one of you out of the way: a kick, and while that one is on the floor he goes on with the other one.
+  You do that with the kick key and back held.
   Against a staff they also strike both at once: Maul stops the one behind him with the other end.
   You are the one who waits:  left / right: go round     attack: come in     back or jump: step out of it
   g_filmTwo 0 turns it off.
@@ -36,6 +38,25 @@ STRIKES   the blade travels towards the key you hold
   attack + back + right       side, to the right          attack + back + left       low, at the leg
   attack + back               down at the hip             attack alone               a different one every time
   attack again around the touch: the next strike goes on straight from the last one
+
+THE HARD MOVES   out of a pause, when the blades are apart. Everybody uses them, each to his taste
+  jump + attack               leap at him, straight down on the head        with left / right: a turning leap
+  crouch + attack             a turning strike, all the way round           with left / right: from that side
+  block + attack              beat his blade aside and go into the opening  with left / right: from that side
+  kick key                    a step in and the boot: he goes down          with left / right: the spinning kick
+  Force push (40 Force)       he is off his feet and lands on his back
+  attack while he lies there  you strike at the man on the floor. He parries lying down (hold block, if it is you), kicks
+                              you off and is up again
+  g_filmFalls 0: nobody falls, kicks and pushes only throw him back as before
+
+GETTING OUT OF A BLADE LOCK   everybody has his own way. Press attack again and again, hold forward
+  Dooku                       turns the blades down and aside, and the open hand at your chest
+  Anakin                      left fist, the hilt, left fist: you go down
+  Obi-Wan                     drops under the blades and takes your leg away
+  Qui-Gon, Mace               the shoulder
+  Sidious                     the boot
+  Maul with the staff         holds it level against you, the hilt in your face, and kicks you away
+  Maul with half a staff      the head, then the heel in a turn
 
 LIGHT AND HEAVY
   tap attack                  a light or middling strike, quick
@@ -63,10 +84,10 @@ DEFENCE
   perfect block + attack      counter: the next strike is yours
 
 EVADE   without attack and without block, as he strikes
-  crouch                      duck under the blade (high and middle strikes)
-  back                        spring back, or lean back
+  crouch                      duck under the blade, or go down and turn under it (high and middle strikes)
+  back                        spring back, lean back, or bend right back under it
   left or right               slip aside (strikes from above and at the leg)
-  jump                        leap over a low strike
+  jump                        leap over a low strike, or away from it with a turn in the air
   back + left / right         a full turn away
   If the move does not help against that strike, he takes one that does.
   Several in a row cost guard, and each one takes a little longer to come.
@@ -75,7 +96,9 @@ EVADE   without attack and without block, as he strikes
 GIVING GROUND   while nobody strikes
   back                        go back low, he comes after you
   back + left / right         go back with a full turn
-  keep holding back           you step out of the duel, each with his own twirl
+  keep holding back           you step out of the duel, each with his own twirl, and then you stand in the stance of your
+                              form. attack: it begins again. Any step: it is over
+  When he is dead you do the same alone.
 
 OUT OF A CLASH   as the blades meet, in a blade lock, or in a pause
   kick key (+button13)        kick in the belly
@@ -129,6 +152,7 @@ CONSOLE
   filmduel fight maul quigon obiwan       the first one alone against the others. Look at free floor.
   filmduel fight dooku anakin obiwan
   filmduel fight dooku anakin
+  filmduel fight maul obiwan              one against one, any two
   filmduel fight maul me obiwan           "me" is you, in any place
                           names: mace sidious dooku anakin obiwan quigon maul, me, or any NPC (md_maul_robed ...)
   filmduel spawn          Mace against Palpatine, the whole 38 second film duel
@@ -138,6 +162,8 @@ CONSOLE
 SETTINGS
   g_filmCombat 0/1/2      off / those with a form of their own / everybody. Change it before loading a map.
   g_filmForm 0            your form (see THE FORMS)
+  g_filmAggression 1      0 patient, 1 as in the films, 2 without mercy
+  g_filmFalls 1/0         kicks, fists and the Force can put a man on the floor
   g_filmTwo 1/0           a second man may join
   g_filmStaffBreak 1/0    a staff can be cut
   g_filmStart 1/0         out of a clash, by chance / every attack

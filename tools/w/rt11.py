@@ -79,6 +79,12 @@ def retarget(T,rounds=5):
         if k_ in('s','h','d','k','u','l','i','j','w','p','q'):live[a_][:,0]+=np.radians(5)*hump(c-L_*.55,L_*.16)-np.radians(9)*hump(c-1,L_*.17)      # chin up in the wind-up, down into the strike
         if k_ in('R','b1','b0','T','P2','Q2'):
             v=(1-a_) if k_ in('R','b1') else a_ if k_=='b0' else (a_ if b['how']==0 else 1-a_);c0=b['t0'] if k_ in('R','b1','b0','T') else c;live[v][:,0]+=np.radians(26 if k_ in('P2','T') else 14)*np.where(tt_>=c0,np.exp(-(tt_-c0).clip(0)/11.)*np.clip((tt_-c0)/3.,0,1),0);live[v][:,2]+=np.radians(9)*ring(c0,24,12);hitm[v]=np.maximum(hitm[v],np.where(tt_>=c0,np.exp(-(tt_-c0).clip(0)/16.),0))
+        if k_=='Y':     # his head snaps round at every blow
+            import sys as _q;_q.path.insert(0,'/tmp/fg');import aggr
+            for j_,d_,ty_,by_ in aggr.EV_[b['mv'][0]]:
+                if j_==b['mv'][1] and ty_ in(aggr.BLOW,aggr.FORCE,aggr.CUT,aggr.FLOOR):
+                    wn_=a_ if b['how']==0 else 1-a_;v=1-(wn_ if by_==0 else 1-wn_);c0=c-2*d_;face=b['mv'][0] in('lp','lm','lh') and ty_==aggr.BLOW
+                    live[v][:,0]+=np.radians(-20 if ty_==aggr.FLOOR else 24 if face else -16)*np.where(tt_>=c0,np.exp(-(tt_-c0).clip(0)/9.)*np.clip((tt_-c0)/3.,0,1),0);live[v][:,1]+=np.radians((22 if j_%2 else -22) if b['mv'][0]=='lp' else 6)*np.where(tt_>=c0,np.exp(-(tt_-c0).clip(0)/8.)*np.clip((tt_-c0)/3.,0,1),0);hitm[v]=np.maximum(hitm[v],np.where(tt_>=c0,np.exp(-(tt_-c0).clip(0)/14.),0))
         if k_ in('G','C','H1','H2','K1','K2','K3','X'):
             for q in(0,1):live[q][:,1]+=np.radians(rgh.uniform(-7,7))*hump((b['t0']+c)/2,L_*.22);live[q][:,2]+=np.radians(rgh.uniform(-5,5))*hump(b['t0']+L_*.6,L_*.25);live[q][:,0]+=np.radians(rgh.uniform(-5,4))*hump(b['t0']+L_*.4,L_*.2)
     W=dict(RC=[None,None],GW=[None,None],UW=[None,None],ONE=[None,None])

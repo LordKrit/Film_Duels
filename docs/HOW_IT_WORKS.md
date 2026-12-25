@@ -24,6 +24,25 @@ A form is the same set of strikes on the same time line, with its own body. All 
 
 `LearnForm` picks it: two lit blades = staff, `SABER_SINGLE_MAUL` = half a staff, then who he is (model or NPC name), then his saber style. `g_filmForm` 1 to 5 overrides it for the player. Models with a skeleton file of their own (`pal_f9`, `plag_face9`) have the first set only.
 
+### The hard moves
+19 scripted exchanges for both men, solved for all forms, at the end of the time line (`hard` and `event` lines in `strikes.fdl`, made by `tools/strikes/aggr.py`). Every one was read off a moment of the duels at full speed: the Phantom Menace film, and the 25 fps stunt tests of Dooku, Anakin and Obi-Wan. The tutorials only served for how strikes connect.
+
+| move | from |
+|---|---|
+| breakouts of a blade lock: boot, fists, open hand, leg sweep, shoulder, staff in the face, head and heel | one or two for every character (`Breakout`) |
+| kick, spinning kick, Force: he falls on his back, slides, and gets up over one knee | Maul and Obi-Wan at the hangar door, Dooku's kick |
+| leap from above, turning leap, turning strike | Maul in the hangar, Anakin's charge |
+| the guard beaten open, and the way back goes into the hole | Qui-Gon at the melting pit |
+| the fight on the floor: he parries lying down and kicks the other one off | Maul on the catwalk |
+| evasions `b` bends right back, `c` goes down and turns under it, `t` leaps away turning | Maul against both |
+| the stance after the duel (`stance`), and alone when the other one is dead (`Solo`) | |
+
+`HardStep` runs them: `event` says at which frame a blow lands, blades touch, a blade cuts, or he hits the ground. Up to 4 frames before a touch it is settled whether he parries; a leap that is not parried becomes the leap that cuts (same first frames), a turning strike becomes the normal strike that lands.
+
+**Two against one:** the man in the middle kicks the second one to the floor (`Boot`), and while that one lies there and gets up on his own time line (`LeaveHim`), he goes on with the first.
+
+Measured in the footage at full speed: in a burst the blades meet every 0.32 to 0.40 s (0.25 at the fastest). The strikes were already that fast; what was missing was the body: more ground with every driving strike (0.74 m instead of 0.56), bigger wind-ups, higher and deeper hips.
+
 ### Two against one
 `Duel::hub` is the man who stands alone, `third` the one who waits. The pair fights as always; the third man plays circling and waiting pieces as if he were in a duel with the hub, a step further out (`ThirdStep`). After a touch, in a pause or during a blade lock, `Changes` hands over: either he comes in out of his guard, or the hub goes on into him straight out of the last touch. Turning takes 130 ms + 1.7 ms per degree (`Turn`).
 
@@ -93,3 +112,4 @@ This version in the running game; how fair the held wind-ups feel; how often rea
 | 7 | side steps, circling, real footwork, heads on the opponent (`Rehearsal moves.mp4`) |
 | 8 | swings from behind the back, light and heavy strikes, combinations, held wind-ups (`New swings.mp4`) |
 | 9 | five forms on the skeleton, two against one, the staff and how it breaks (`New fight sets.mp4`) |
+| 10 | kicks, fists, falls, leaps, a breakout for every character, stances after the duel (`Hard moves.mp4`) |

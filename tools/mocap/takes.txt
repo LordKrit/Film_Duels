@@ -3,3 +3,14 @@ m2|/mnt/user-data/uploads/Obi-wan_vs_Darth_Maul___Lightsaber_Tutorial___Part_1.m
 n2|/mnt/user-data/uploads/Obi-wan_vs_Darth_Maul___Lightsaber_Choreography_Tutorial___Part_2___Star_Wars_The_Phantom_Menace.mkv|217|46.5|30|trouser
 t2|/mnt/user-data/uploads/Anakin_vs_Count_Dooku_Episode_3_Fight___Tutorial___Lightsaber_Duel.mkv|278|62|30|sleeve
 t1|/mnt/user-data/uploads/Anakin_vs_Count_Dooku_Episode_3_Fight___Tutorial___Lightsaber_Duel.mkv|131|34.5|30|sleeve
+a1|/tmp/moc/src/a1.mp4|0|8.5|25|dark
+a2|/tmp/moc/src/a2.mp4|0|5|25|dark
+a3|/tmp/moc/src/a3.mp4|0|8|25|dark
+a4|/tmp/moc/src/a4.mp4|0|5.6|25|dark
+f1|/tmp/moc/src/f1.mp4|0|1.5|24|trouser
+f2|/tmp/moc/src/f2.mp4|0|3.3|24|trouser
+f3|/tmp/moc/src/f3.mp4|0|1.7|24|trouser
+f4|/tmp/moc/src/f4.mp4|0|1.75|24|trouser
+f5|/tmp/moc/src/f5.mp4|0|1.5|24|trouser
+f6|/tmp/moc/src/f6.mp4|0|2.1|24|trouser
+f7|/tmp/moc/src/f7.mp4|0|1.8|24|trouser

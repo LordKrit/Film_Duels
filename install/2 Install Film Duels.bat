@@ -19,7 +19,7 @@ tasklist 2>nul | find /i "MovieDuels-" >nul && goto bad
 rem The clips pack comes in four pieces, GitHub takes no files over 100 MB. Here they become one file
 set "S1="
 for %%s in ("%HERE%%PACK%") do set "S1=%%~zs"
-if "!S1!"=="329518194" goto packok
+if "!S1!"=="357033927" goto packok
 echo       putting the clips pack together...
 set "CP=%HERE%clips_pack\%PACK%"
 copy /b /y "%CP%.001"+"%CP%.002"+"%CP%.003"+"%CP%.004" "%HERE%%PACK%" >> "%LOG%" 2>&1
@@ -27,7 +27,7 @@ copy /b /y "%CP%.001"+"%CP%.002"+"%CP%.003"+"%CP%.004" "%HERE%%PACK%" >> "%LOG%"
 set "WHAT=%PACK% is not complete. The four pieces have to be in the folder clips_pack"
 set "S1="
 for %%s in ("%HERE%%PACK%") do set "S1=%%~zs"
-if not "!S1!"=="329518194" goto bad
+if not "!S1!"=="357033927" goto bad
 set "WHAT=the source folder MD9-update-dec23 was not found"
 if not exist "%MD9%\src\code\game\md_modern.cpp" goto bad
 if not exist "%MD9%\build\CMakeCache.txt" goto bad

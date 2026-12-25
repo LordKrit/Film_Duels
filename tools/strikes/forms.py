@@ -85,7 +85,7 @@ def hold(name,ty,ph):
         return (.36,-.02,-.10),(.10,.96,.10),10,10,0,12,6,(.0,0,.76),[(-.34,.24),(.32,-.20)],(56,-16),None                                                # level across in front
     if ty==0:return (.06,-.40,-.16),(-.40,-.40,.82),32,22,-4,24,12,(-.04,0,.69),[(-.44,.24),(.34,-.20)],(66,-12),(.36,.20,-.12)
     return (.30,-.22,-.24),(.82,-.10,.56),26,16,0,20,9,(.0,0,.75),[(-.34,.22),(.30,-.18)],(60,-12),(.08,.36,-.28)
-STRK=('s','h','d','k','p','q','u','l','i','j','w')
+STRK=('s','h','d','k','p','q','u','l','i','j','w','b','c','t')
 def restyle(fg,name,tg,w,two,con,beats,aux):
     c=F[name];G=c['guard'];APEX=fg.APEX;ks=fg.KEEP**.5;st=name=='staff';endv=aux['end'];rng=np.random.default_rng(3)
     Rg=B3(G['cy'],G['cp'],G['cr']);Rpg=B3(G['py'],G['pp']);ug=nzn(np.array(G['u']));T=len(two);NM=fg.NAMES
@@ -125,8 +125,8 @@ def restyle(fg,name,tg,w,two,con,beats,aux):
                     tg['Rp'][t1,p]=A@Rpg
                 if G['lh'] is not None:two[max(t0,t1-6):t1+1,p]=0.;lh(t1,p,A,G['lh']);lh(t0+n//2,p,A,G['lh'],.4)
                 continue
-            if K in('H1','H2'):
-                ty,r_=b['how'];s=role==r_;h=hold(name,(ty if s else 1),0 if K=='H1' else 1);g,u,cy,cp,cr,py,pp,rt,ft,to,l=h
+            if K in('H1','H2','E1','E2'):
+                ty,r_=b['how'];s=role==r_ or K[0]=='E';h=hold(name,(ty if s else 1),0 if K[1]=='1' else 1);g,u,cy,cp,cr,py,pp,rt,ft,to,l=h
                 tg['g'][t1,p]=A@np.array(g);tg['u'][t1,p]=A@nzn(np.array(u));tg['Rc'][t1,p]=A@B3(cy,cp,cr);tg['Rp'][t1,p]=A@B3(py,pp)
                 r0=tg['root'][t1,p].copy();tg['root'][t1,p,2]=rt[2]
                 for jj in range(t0+1,t1):
@@ -154,8 +154,8 @@ def restyle(fg,name,tg,w,two,con,beats,aux):
                 if one:
                     two[max(0,t1-int(n*.55)):t1+1,p]=0.;lh(t1,p,A,c['lhs'][kd]);lh(t1-APEX,p,A,c['lhs']['w'],.5)
                 elif not allone:two[t0+n//2:t1+1,p]=1.
-                W=(c['wu'] if one or 'wu2' not in c else c['wu2'])[line];ev=_['ev'];near=_['near'];amt=c['k']*(.94 if near else 1.04)
-                gW=np.array(W[0])+[.05,0,0];uW=nzn(np.array(W[1]));yw=W[2]*(1. if one else .62+.5*amt);gW=g+(gW-g)*min(amt,1.1);uW=Q.from_rotvec(nzn(np.cross(u,uW))*np.arccos(np.clip(u@uW,-1,1))*min(1.,.35+.65*amt)).apply(u)
+                W=(c['wu'] if one or 'wu2' not in c else c['wu2'])[line];ev=_['ev'];near=_['near'];amt=c['k']*(1.20 if b['press'] else .99 if near else 1.12)
+                gW=np.array(W[0])+[.05,0,0];uW=nzn(np.array(W[1]));yw=W[2]*(1. if one else .62+.5*amt);gW=g+(gW-g)*min(amt,1.28);uW=Q.from_rotvec(nzn(np.cross(u,uW))*np.arccos(np.clip(u@uW,-1,1))*min(1.,.35+.65*amt)).apply(u)
                 ax=np.cross(uW,u);an=np.arctan2(np.linalg.norm(ax),uW@u);ax=nzn(ax);RcW=B3(yw,(-14 if line in'148' else -8)*c['lean'],-np.sign(yw)*(9 if line!='8' else 3)*c['lean']);RpW=B3(yw*.62,0);RcC=B3(cy,cp,cr);RpC=B3(py,pp)
                 out=nzn(np.array([.6,(gW[1]+g[1]),.35]));fg_=lambda e:gW+(g-gW)*e+out*(.07 if one or st else .10)*np.sin(np.pi*e);fu=lambda e:Q.from_rotvec(ax*an*e).apply(uW)
                 ml=lambda X,Y,e:(Q.from_rotvec((Q.from_matrix(Y)*Q.from_matrix(X).inv()).as_rotvec()*e)*Q.from_matrix(X)).as_matrix()
@@ -186,17 +186,24 @@ def restyle(fg,name,tg,w,two,con,beats,aux):
                     if two[t1,p]>.3:two[t0+n//2:t1+1,p]=1.
                 continue
             # everything else keeps its own pose; only the hands and the staff differ
+            if K=='Y':
+                import aggr;mv=b['mv'];S_=aggr.S[mv[0]];tc=w['lh'][t1,p]>0
+                if allone and not tc:lh(t1,p,A,c['lhp'])
+                if st and mv[1] in S_.get('con',()):tg['g'][t1,p]=tg['g'][t1,p]-tg['u'][t1,p]*.10
+                if not allone:two[(t0+n//2):t1+1,p]=0. if tc else 1.
+                continue
             if allone and w['lh'][t1,p]==0:lh(t1,p,A,c['lhp'] if K!='T' else (.02,.5,.2))
             if st:
                 u=ul();g=gl()
                 if K in('L','Q1','Q2','P1','P2'):two[t0+n//2:t1+1,p]=1.;tg['g'][t1,p]=A@(g-u*(.10 if K=='L' else .04))
                 elif K in('T','F1'):two[t0+n//2:t1+1,p]=0.
                 else:
-                    if w['lh'][t1,p]>0 and K not in('Vl','l','u','Vu'):w['lh'][t0+1:t1+1,p]=0
-                    two[t0+n//2:t1+1,p]=1. if K not in('l','Vl') else 0.
+                    if w['lh'][t1,p]>0 and K not in('Vl','l','u','Vu','b','Vb'):w['lh'][t0+1:t1+1,p]=0
+                    two[t0+n//2:t1+1,p]=1. if K not in('l','Vl','b','Vb') else 0.
                     if K[0]=='K':
                         lead=role==_['who'];tg['g'][t1,p]=A@np.array([.34,-.02,-.18]);tg['u'][t1,p]=A@nzn(np.array([.42,.70,.44] if lead else [.50,.62,.60]))
                     elif K in('u','Vu'):tg['g'][t1,p]=A@np.array([.26,-.04,-.30]);tg['u'][t1,p]=A@nzn(np.array([.30,-.94,.05]))
+                    elif K in('c','Vc','t','Vt'):pass
                     elif K in('i','Vi','j','Vj','w','Vw','N1','N2','d','D'):tg['g'][t1,p]=A@np.array([.30,-.04,-.14]);tg['u'][t1,p]=A@nzn(np.array([.20,.50 if b['att'] else -.50,.84]))
             elif not allone and name=='maul1' and K[0] in'KNiVw':
                 pass
