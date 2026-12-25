@@ -1,0 +1,4 @@
+#include "rig.h"
+// average speed curves over a strike: hips and chest (degrees a frame), hand and blade tip (m/s), 10 parts of the way
+int main(int c,char**a){load(a[1]);bones();float q[5][11]={0};int n[11]={0};for(int k=0;k<nbt;k++)if(!strcmp(bt[k].k,"s")){int w=bt[k].att;for(int i=bt[k].t0+1;i<=bt[k].t1;i++){int e=(i-bt[k].t0)*10/(bt[k].t1-bt[k].t0);V f0=col(m(w,i,bP),1),f1=col(m(w,i-1,bP),1),c0=col(m(w,i,bT),1),c1=col(m(w,i-1,bT),1);q[0][e]+=2*57.3f*fabsf(atan2f(f0.x*f1.y-f0.y*f1.x,f0.x*f1.x+f0.y*f1.y));q[1][e]+=2*57.3f*fabsf(atan2f(c0.x*c1.y-c0.y*c1.x,c0.x*c1.x+c0.y*c1.y));q[2][e]+=60*len(sub(sub(jt(w,i,bW[0]),jt(w,i,bP)),sub(jt(w,i-1,bW[0]),jt(w,i-1,bP))))/U_;q[3][e]+=60*len(sub(jt(w,i,bP),jt(w,i-1,bP)))/U_;n[e]++;}}
+ const char*l[]={"hips turn","chest turn","hand m/s","hips m/s"};for(int r=0;r<4;r++){printf("%-11s",l[r]);for(int e=0;e<11;e++)printf("%6.2f",q[r][e]/n[e]);puts("");}}

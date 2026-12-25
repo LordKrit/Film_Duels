@@ -1,0 +1,11 @@
+*.bat -text
+*.patch -text
+*.cpp -text
+*.c -text
+*.h -text
+*.dll binary
+*.zip binary
+*.mp4 binary
+*.npz binary
+*.npy binary
+*.pkl binary

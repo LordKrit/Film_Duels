@@ -1,0 +1,1 @@
+cd /tmp/simt; for a in "$@"; do set -- $a; env -i HOME=/root PATH=/usr/bin:/bin WINEDEBUG=-all timeout 200 /usr/lib/wine/wine64 sim.exe $1 $2 $3 log$2_$1.txt ${4:-25} ${5:-1} ${6:-2} 2>&1 | tail -3; done

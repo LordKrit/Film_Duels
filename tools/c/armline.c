@@ -1,0 +1,4 @@
+#include "rig.h"
+// at the wind-up (40 % of the way), and at the touch, for every line and both men
+int main(int c,char**a){load(a[1]);bones();const char*K=c>2?a[2]:"s";for(const char*l="84576321";*l;l++)for(int role=0;role<2;role++){float s[3][2][5]={0};int n=0;for(int k=0;k<nbt;k++)if(!strcmp(bt[k].k,K)&&bt[k].l[0]==*l){int w=role?1-bt[k].att:bt[k].att;for(int e=0;e<3;e++){int i=e==2?bt[k].t1:bt[k].t0+(bt[k].t1-bt[k].t0)*(e?70:45)/100;for(int h=0;h<2;h++){Arm x=arm(w,i,h,6);s[e][h][0]+=x.pit;s[e][h][1]+=x.flex;s[e][h][2]+=x.reach*100;s[e][h][3]+=(x.R-x.Rmin)/CM+6;s[e][h][4]+=x.q*57.3f*(dot(sub(x.H,x.mid),x.out)<0?-1:1);}}n++;}
+ if(!n)continue;printf("%c %-7s",*l,role?"parries":"strikes");for(int e=0;e<3;e++){printf(" | %s",e==0?"45%":e==1?"70%":"touch");for(int h=0;h<2;h++)printf("  %c pit%3.0f el%4.0f reach%3.0f air%3.0f at%4.0f",h?'L':'R',s[e][h][0]/n,s[e][h][1]/n,s[e][h][2]/n,s[e][h][3]/n,s[e][h][4]/n);}puts("");}}

@@ -1,0 +1,3 @@
+#include "rig.h"
+int main(int c,char**a){load(a[1]);M34*O=malloc((size_t)2*N*NB*sizeof(M34));memcpy(O,P,(size_t)2*N*NB*sizeof(M34));char f[99];sprintf(f,"%s.out",a[1]);FILE*h=fopen(f,"rb");fread(P,sizeof(M34),(size_t)2*N*NB,h);fclose(h);bones();const char*q[]={"ltalus","rtalus","ltibia","rtibia","pelvis"};for(int k=0;k<5;k++){int b=B(q[k]);float mx=0;for(int w=0;w<2;w++)for(int i=0;i<N;i++){V n=jt(w,i,b);M34*t=P;P=O;V o=jt(w,i,b);P=t;float d=len(sub(n,o))/CM;if(d>mx)mx=d;}printf("%s moved at most %.2f cm\n",q[k],mx);}
+ int x=B("ltibia"),y=B("ltalus"),z=B("lfemurYZ");float lo=1e9,hi=0;for(int i=0;i<N;i++){float l=len(sub(jt(0,i,x),jt(0,i,y)));if(l<lo)lo=l;if(l>hi)hi=l;}printf("shin %.3f..%.3f\n",lo,hi);}
