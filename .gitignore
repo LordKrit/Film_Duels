@@ -1,6 +1,6 @@
-*.pk3
 *.part
 __pycache__/
 *.exe
 install/out/
 film_duels_log.txt
+*.pk3

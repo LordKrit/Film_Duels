@@ -16,12 +16,15 @@ set "WHAT=the game folder was not found"
 if not exist "%GD%\StudioCore.dll" goto bad
 set "WHAT=Movie Duels is running. Close the game and start this again"
 tasklist 2>nul | find /i "MovieDuels-" >nul && goto bad
-set "URL=https://github.com/LordKrit/Film_Duels/releases/download/v8/%PACK%"
-if not exist "%HERE%%PACK%" (
-  echo       downloading the clips pack, 257 MB...
-  curl.exe -L --fail -o "%HERE%%PACK%.part" "%URL%" && ren "%HERE%%PACK%.part" "%PACK%"
-)
-set "WHAT=%PACK% is missing or not complete. Get it from the releases page of this repository"
+rem The clips pack comes in three pieces, GitHub takes no files over 100 MB. Here they become one file
+set "S1="
+for %%s in ("%HERE%%PACK%") do set "S1=%%~zs"
+if "!S1!"=="269614092" goto packok
+echo       putting the clips pack together...
+set "CP=%HERE%clips_pack\%PACK%"
+copy /b /y "%CP%.001"+"%CP%.002"+"%CP%.003" "%HERE%%PACK%" >> "%LOG%" 2>&1
+:packok
+set "WHAT=%PACK% is not complete. The three pieces have to be in the folder clips_pack"
 set "S1="
 for %%s in ("%HERE%%PACK%") do set "S1=%%~zs"
 if not "!S1!"=="269614092" goto bad

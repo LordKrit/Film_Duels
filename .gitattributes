@@ -9,3 +9,4 @@
 *.npz binary
 *.npy binary
 *.pkl binary
+*.pk3.0* binary

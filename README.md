@@ -17,7 +17,8 @@ Film: [`videos/New swings.mp4`](videos/New%20swings.mp4) (rendered with RendMD o
 Keys, settings and console commands: [`install/READ ME.txt`](install/READ%20ME.txt). How it works inside: [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md).
 
 ## Install
-The clips pack `zzz_zz_zz_zz_zz_film_duels.pk3` (269,614,092 bytes) is too large for a normal file on GitHub. It is on the [releases page](https://github.com/LordKrit/Film_Duels/releases); the installer downloads it if it is not there.
+The clips pack `zzz_zz_zz_zz_zz_film_duels.pk3` (269,614,092 bytes) lies in `install/clips_pack` in three pieces, because GitHub takes no files over 100 MB. The installer puts them together. By hand: run `install/Put the clips pack together.bat`, or on Linux `cat zzz*.pk3.* > zzz_zz_zz_zz_zz_film_duels.pk3`.
+SHA-256: `8b6bf28e8db0a9a110455a47aff25b6ec91eb7217b733dff4d13691f92bd0650`
 
 **With the MD9-update-dec23 source tree** (the one this was made with): close the game, run `install/2 Install Film Duels.bat`. The two folders at its top have to fit your PC. It builds the game module with Visual Studio, keeps your old files in `GameData\backup-before-film-duels`, and installs. Start with `3 Play Film Duels.bat`, go back with `4 Remove Film Duels.bat`.
 
@@ -36,7 +37,7 @@ The clips pack holds complete animation files (`_humanoid`, `pal_f9`, `plag_face
 ## Folders
 | folder | content |
 |---|---|
-| `install` | installer, player's guide, game code as zip, RendMD DLL |
+| `install` | installer, clips pack in three pieces, player's guide, game code as zip, RendMD DLL |
 | `source/code`, `source/shared` | the ten changed game files, complete. The combat is in `code/game/md_filmduel.cpp` |
 | `source/patch` | the same as patches |
 | `tools` | how the animation is made and tested, see [`tools/README.md`](tools/README.md) |
