@@ -2119,6 +2119,8 @@ with a quick saccade-like smoothing. Models without these bones are untouched.
 extern void CG_FaceUpdate(const centity_t* cent);
 void CG_FaceEyeOffset(int entityNum, float out[2]);
 void CG_FaceHeadOffset(int entityNum, float out[3]);
+bool CG_FaceLookPoint(int entityNum, vec3_t out);
+float CG_FaceVergence(int entityNum, float dist);
 static void CG_G2EyeAngles(const centity_t* cent)
 {
 	gentity_t* gent = cent->gent;
@@ -2137,7 +2139,15 @@ static void CG_G2EyeAngles(const centity_t* cent)
 
 	vec3_t dir;
 	qboolean have = qfalse;
-	if (ri.lookTarget >= 0 && ri.lookTarget < ENTITYNUM_WORLD && ri.lookTarget != gent->s.number)
+	float target_dist = 0;	// 0: no target, the eyes stay parallel
+	vec3_t look_point;
+	if (CG_FaceLookPoint(gent->s.number, look_point))
+	{
+		// a look-at from the line's .dir track
+		VectorSubtract(look_point, ri.eyePoint, dir);
+		have = (qboolean)(VectorLengthSquared(dir) > 1.0f);
+	}
+	if (!have && ri.lookTarget >= 0 && ri.lookTarget < ENTITYNUM_WORLD && ri.lookTarget != gent->s.number)
 	{
 		const gentity_t* t = &g_entities[ri.lookTarget];
 		if (t->inuse)
@@ -2160,6 +2170,10 @@ static void CG_G2EyeAngles(const centity_t* cent)
 		VectorSubtract(gent->enemy->client->renderInfo.eyePoint, ri.eyePoint, dir);
 		have = (qboolean)(VectorLengthSquared(dir) > 1.0f);
 	}
+	if (have)
+	{
+		target_dist = VectorLength(dir);
+	}
 	if (!have && gent->s.number < MAX_CLIENTS)
 	{
 		// the player: the eyes follow the aim
@@ -2180,6 +2194,7 @@ static void CG_G2EyeAngles(const centity_t* cent)
 		if (fabsf(want[YAW]) > 60.0f || fabsf(want[PITCH]) > 45.0f)
 		{
 			want[PITCH] = want[YAW] = 0;
+			target_dist = 0;
 		}
 		want[PITCH] = Com_Clamp(-18.0f, 18.0f, want[PITCH]);
 		want[YAW] = Com_Clamp(-30.0f, 30.0f, want[YAW]);
@@ -2196,11 +2211,14 @@ static void CG_G2EyeAngles(const centity_t* cent)
 
 	float idle[2];
 	CG_FaceEyeOffset(gent->s.number, idle);
-	const vec3_t eye_angles = { Com_Clamp(-20.0f, 20.0f, st[0] + idle[0]), Com_Clamp(-32.0f, 32.0f, st[1] + idle[1]), 0 };
+	// both eyes meet on a near target: the left eye turns a little right, the right eye a little left
+	const float turn_in = CG_FaceVergence(gent->s.number, target_dist);
+	const vec3_t eye_angles = { Com_Clamp(-20.0f, 20.0f, st[0] + idle[0]), Com_Clamp(-32.0f, 32.0f, st[1] + idle[1]) - turn_in, 0 };
+	const vec3_t eye_angles_r = { eye_angles[PITCH], eye_angles[YAW] + 2.0f * turn_in, 0 };
 	BG_G2SetBoneAngles(cent, h_l, eye_angles, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z, cgs.model_draw);
 	if (h_r != -1)
 	{
-		BG_G2SetBoneAngles(cent, h_r, eye_angles, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z,
+		BG_G2SetBoneAngles(cent, h_r, eye_angles_r, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z,
 			cgs.model_draw);
 	}
 }

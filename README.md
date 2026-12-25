@@ -38,7 +38,7 @@ The clips pack holds complete animation files (`_humanoid`, `pal_f9`, `plag_face
 | folder | content |
 |---|---|
 | `install` | installer, clips pack in three pieces, player's guide, game code as zip, RendMD DLL |
-| `source/code`, `source/shared` | the ten changed game files, complete. The combat is in `code/game/md_filmduel.cpp` |
+| `source/code`, `source/shared` | the ten changed game files, complete, as in the MD9-update-dec23 tree (`cg_players.cpp` also holds the Face9 eyes and needs that tree's `cg_face.cpp`; for the public source use the patch). The combat is in `code/game/md_filmduel.cpp` |
 | `source/patch` | the same as patches |
 | `tools` | how the animation is made and tested, see [`tools/README.md`](tools/README.md) |
 | `videos` | films of the versions |
