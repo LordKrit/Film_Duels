@@ -20,60 +20,48 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 ===========================================================================
 */
 
+#include "game/shr_names.h"
+
 //NPC_stats.cpp
-#include "b_local.h"
-#include "b_public.h"
-#include "anims.h"
-#include "wp_saber.h"
-#include "g_vehicles.h"
-#include "../cgame/cg_local.h"
+#include "game/b_local.h"
+#include "game/b_public.h"
+#include "game/anims.h"
+#ifdef SP_GAME
+#include "game/wp_saber.h"
+#include "game/g_vehicles.h"
+#include "cgame/cg_local.h"
 #if !defined(RUFL_HSTRING_INC)
-#include "../Rufl/hstring.h"
+#include "Rufl/hstring.h"
 #endif
-#include "../Ratl/string_vs.h"
-#include "../Rufl/hstring.h"
+#include "Ratl/string_vs.h"
+#include "Rufl/hstring.h"
 #include "Ratl/vector_vs.h"
-#include "g_local.h"
-#include "bg_public.h"
+#include "game/g_local.h"
+#include "game/bg_public.h"
 #include <qcommon/q_platform.h>
 #include <qcommon/q_math.h>
 #include <qcommon/q_shared.h>
-#include "teams.h"
-#include "g_shared.h"
+#include "game/teams.h"
+#include "game/g_shared.h"
 #include <qcommon/q_string.h>
-#include "ai.h"
+#include "game/ai.h"
 #include <qcommon/q_color.h>
 #include <cstdlib>
 #include <cassert>
 #include <string.h>
-#include "../qcommon/md_animsets.h"
+#include "qcommon/md_animsets.h"
 #include "qcommon/md_animstyle_sets.h"
+#ifdef SP_GAME
 #include "md_filmduel.h"
+#endif
 #include <map>
 #include <string>
-
-extern void WP_RemoveSaber(gentity_t* ent, int saberNum);
-extern void WP_RemoveSecondSaber(gentity_t* ent, int saberNum);
-extern qboolean NPCsPrecached;
-extern vec3_t playerMins;
-extern vec3_t playerMaxs;
-extern stringID_table_t WPTable[];
-extern cvar_t* g_SerenityJediEngineMode;
-extern cvar_t* g_SaberAttackSpeedMD;
-extern cvar_t* g_RealisticBlockingMode;
-extern cvar_t* com_outcast;
-extern cvar_t* com_kotor;
-
-extern cvar_t* g_allowAlignmentChange;
 
 extern qboolean G_StandardHumanoid(const char* gla_name);
 
 constexpr auto MAX_MODELS_PER_LEVEL = 120;
 
 hstring modelsAlreadyDone[MAX_MODELS_PER_LEVEL];
-
-extern cvar_t* g_ActivateAnimationStyle;
-extern cvar_t* g_AnimationStyle;
 
 stringID_table_t animEventTypeTable[] =
 {
@@ -220,6 +208,55 @@ stringID_table_t AnimationstylesTable[] =
 	ENUM2STRING(CS_YODA),
 	{ "", -1 }
 };
+#else
+#include "ghoul2/G2.h"
+#include "qcommon/md_animstyle_sets.h" // model.glm's humanoid set -> animation style (2026-11-22)
+qboolean NPC_AddMissingParms(const char* npc_name); // (2026-11-18)
+static const char* NPC_ParmsFor(const char* npc_name);
+
+extern qboolean WP_SaberParseParms(const char* SaberName, saberInfo_t* saber);
+
+stringID_table_t TeamTable[] =
+{
+	ENUM2STRING(NPCTEAM_FREE),
+	// caution, some code checks a team_t via "if (!team_t_varname)" so I guess this should stay as entry 0, great or what? -slc
+	ENUM2STRING(NPCTEAM_ENEMY),
+	ENUM2STRING(NPCTEAM_PLAYER),
+	ENUM2STRING(NPCTEAM_NEUTRAL),
+	// most droids are team_neutral, there are some exceptions like Probe,Seeker,Interrogator
+	ENUM2STRING(NPCTEAM_SOLO),
+	{ "", -1 }
+};
+
+// A team name to its NPCTEAM_ value, -1 if it is none (2026-11-19). The SP / JKO scripts and map keys name teams three
+// ways: "NPCTEAM_ENEMY", "TEAM_ENEMY" (the scripts' SET_PLAYER_TEAM / SET_ENEMY_TEAM) and "enemy" (misc_sentry_turret's
+// team key). TeamTable has only the first, so the others gave -1: a scripted NPC was on no team (kejim_post, bespin,
+// cairn, doom scripts).
+int G_NPCTeamForName(const char* name)
+{
+	char buf[64] = { 0 };
+	int team = 0;
+
+	if (!name || !name[0])
+	{
+		return -1;
+	}
+	team = GetIDForString(TeamTable, name);
+	if (team >= 0)
+	{
+		return team;
+	}
+	if (!Q_stricmpn(name, "TEAM_", 5))
+	{
+		Com_sprintf(buf, sizeof buf, "NPC%s", name);
+	}
+	else
+	{
+		Com_sprintf(buf, sizeof buf, "NPCTEAM_%s", name);
+	}
+	return GetIDForString(TeamTable, buf);
+}
+#endif
 
 // this list was made using the model directories, this MUST be in the same order as the CLASS_ enum in teams.h
 stringID_table_t ClassTable[] =
@@ -291,39 +328,176 @@ stringID_table_t ClassTable[] =
 	ENUM2STRING(CLASS_HAZARD_TROOPER),
 	ENUM2STRING(CLASS_VEHICLE),
 	ENUM2STRING(CLASS_MANDALORIAN),
+#ifdef SP_GAME
 	ENUM2STRING(CLASS_JANGO),
+#endif
 	ENUM2STRING(CLASS_SBD),
 	ENUM2STRING(CLASS_BATTLEDROID),
 	ENUM2STRING(CLASS_DROIDEKA),
+#ifndef SP_GAME
+	{ "CLASS_MANDO", CLASS_MANDALORIAN },
+#endif
 	ENUM2STRING(CLASS_WOOKIE),
 	ENUM2STRING(CLASS_CLONETROOPER),
 	ENUM2STRING(CLASS_STORMCOMMANDO),
 	ENUM2STRING(CLASS_VADER),
 	ENUM2STRING(CLASS_SITHLORD),
+#ifndef SP_GAME
+	ENUM2STRING(CLASS_OBJECT),
+	// SP classes (DH 2026-10-24)
+	ENUM2STRING(CLASS_YODA),
+	ENUM2STRING(CLASS_JANGO),
+	ENUM2STRING(CLASS_JANGODUAL),
+#endif
 	ENUM2STRING(CLASS_GALEN),
 	ENUM2STRING(CLASS_GUARD),
+#ifdef SP_GAME
 	ENUM2STRING(CLASS_YODA),
 	ENUM2STRING(CLASS_OBJECT),
 	ENUM2STRING(CLASS_AHSOKA),
 	ENUM2STRING(CLASS_JANGODUAL),
+#else
+	ENUM2STRING(CLASS_AHSOKA),
+#endif
 	ENUM2STRING(CLASS_BOC),
 	ENUM2STRING(CLASS_PROJECTION),
 	ENUM2STRING(CLASS_JEDIMASTER),
 	ENUM2STRING(CLASS_GROGU),
 	ENUM2STRING(CLASS_CALONORD),
 	{ "CLASS_GALAK_MECH", CLASS_GALAKMECH },
+#ifdef SP_GAME
+	{ "", -1 }
+};
+#else
+	{ "CLASS_MONMOTHMA", CLASS_REBEL }, // SP's Mon Mothma class (her SP .npc files): MP's rebel (2026-12-12)
 	{ "", -1 }
 };
 
-/*
-NPC_ReactionTime
-*/
-//FIXME use grandom in here
-int NPC_ReactionTime()
+stringID_table_t BSTable[] =
 {
-	return 200 * (6 - NPCInfo->stats.reactions);
-}
+	ENUM2STRING(BS_DEFAULT), //# default behavior for that NPC
+	ENUM2STRING(BS_ADVANCE_FIGHT), //# Advance to captureGoal and shoot enemies if you can
+	ENUM2STRING(BS_SLEEP), //# Play awake script when startled by sound
+	ENUM2STRING(BS_FOLLOW_LEADER), //# Follow your leader and shoot any enemies you come across
+	ENUM2STRING(BS_JUMP), //# Face navgoal and jump to it.
+	ENUM2STRING(BS_SEARCH),
+	//# Using current waypoint as a base), search the immediate branches of waypoints for enemies
+	ENUM2STRING(BS_WANDER), //# Wander down random waypoint paths
+	ENUM2STRING(BS_NOCLIP), //# Moves through walls), etc.
+	ENUM2STRING(BS_REMOVE), //# Waits for player to leave PVS then removes itself
+	ENUM2STRING(BS_CINEMATIC), //# Does nothing but face it's angles and move to a goal if it has one
+	ENUM2STRING(BS_FLEE), //# Run toward the nav goal, avoiding danger
+	//the rest are internal only
+	// ... but we should list them anyway, otherwise workshop behavior will screw up
+	ENUM2STRING(BS_WAIT),
+	ENUM2STRING(BS_STAND_GUARD),
+	ENUM2STRING(BS_PATROL),
+	ENUM2STRING(BS_INVESTIGATE),
+	ENUM2STRING(BS_HUNT_AND_KILL),
+	ENUM2STRING(BS_FOLLOW_OVERRIDE), //# Follow your leader and shoot any enemies you come across
+	{ "", -1 },
+};
 
+#define stringIDExpand(str, strEnum)	{str, strEnum}, ENUM2STRING(strEnum)
+
+stringID_table_t BSETTable[] =
+{
+	ENUM2STRING(BSET_SPAWN), //# script to use when first spawned
+	ENUM2STRING(BSET_USE), //# script to use when used
+	ENUM2STRING(BSET_AWAKE), //# script to use when awoken/startled
+	ENUM2STRING(BSET_ANGER), //# script to use when aquire an enemy
+	ENUM2STRING(BSET_ATTACK), //# script to run when you attack
+	ENUM2STRING(BSET_VICTORY), //# script to run when you kill someone
+	ENUM2STRING(BSET_LOSTENEMY), //# script to run when you can't find your enemy
+	ENUM2STRING(BSET_PAIN), //# script to use when take pain
+	ENUM2STRING(BSET_FLEE), //# script to use when take pain below 50% of health
+	ENUM2STRING(BSET_DEATH), //# script to use when killed
+	ENUM2STRING(BSET_DELAYED), //# script to run when self->delayScriptTime is reached
+	ENUM2STRING(BSET_BLOCKED), //# script to run when blocked by a friendly NPC or player
+	ENUM2STRING(BSET_BUMPED), //# script to run when bumped into a friendly NPC or player (can set bumpRadius)
+	ENUM2STRING(BSET_STUCK), //# script to run when blocked by a wall
+	ENUM2STRING(BSET_FFIRE), //# script to run when player shoots their own teammates
+	ENUM2STRING(BSET_FFDEATH), //# script to run when player kills a teammate
+	stringIDExpand("", BSET_INVALID),
+	{ "", -1 },
+};
+
+char* TeamNames[TEAM_NUM_TEAMS] =
+{
+	"",
+	"player",
+	"enemy",
+	"neutral"
+};
+
+// this list was made using the model directories, this MUST be in the same order as the CLASS_ enum in teams.h
+char* ClassNames[CLASS_NUM_CLASSES] =
+{
+	"", // class none
+	"atst",
+	"bartender",
+	"bespin_cop",
+	"claw",
+	"commando",
+	"desann",
+	"fish",
+	"flier2",
+	"galak",
+	"glider",
+	"gonk",
+	"gran",
+	"howler",
+	"imperial",
+	"impworker",
+	"interrogator",
+	"jan",
+	"jedi",
+	"kyle",
+	"lando",
+	"lizard",
+	"luke",
+	"mark1",
+	"mark2",
+	"galak_mech",
+	"minemonster",
+	"monmotha",
+	"morgankatarn",
+	"mouse",
+	"murjj",
+	"prisoner",
+	"probe",
+	"protocol",
+	"r2d2",
+	"r5d2",
+	"rebel",
+	"reborn",
+	"reelo",
+	"remote",
+	"rodian",
+	"seeker",
+	"sentry",
+	"shadowtrooper",
+	"stormtrooper",
+	"swamp",
+	"swamptrooper",
+	"tavion",
+	"alora",
+	"trandoshan",
+	"ugnaught",
+	"weequay",
+	"bobafett",
+	"rockettrooper",
+	"saberdroid",
+	"assassindroid",
+	"hazardtrooper",
+	"vehicle",
+	"rancor",
+	"sandcreature",
+	"wampa",
+};
+#endif
+
+#ifdef SP_GAME
 //
 // parse support routines
 //
@@ -351,6 +525,12 @@ qboolean G_ParseLiteral(const char** data, const char* string)
 //
 //constexpr auto MAX_NPC_DATA_SIZE = 0x100000; // 1 MB was running until 27/08/2026
 constexpr auto MAX_NPC_DATA_SIZE = 0x200000; // 2 MB // this will run 400 NPCs,
+#else
+extern qboolean BG_ParseLiteral(const char** data, const char* string);
+
+//#define MAX_NPC_DATA_SIZE 0x100000// 1 MB was running until 27/08/2026
+#define MAX_NPC_DATA_SIZE 0x200000// 2 MB // this will run 400 NPCs,
+#endif
 //constexpr auto MAX_NPC_DATA_SIZE = 0x400000; // 4 MB  // this will run 800 NPCs, 4 MB is more than enough for any NPC data file
 //constexpr auto MAX_NPC_DATA_SIZE = 0x800000; // 8 MB Absolut max can cause a crash if exceeded, but 4 MB is more than enough for any NPC data file
 
@@ -406,6 +586,7 @@ static rank_t TranslateRankName(const char* name)
 	return RANK_CIVILIAN;
 }
 
+#ifdef SP_GAME
 saber_colors_t TranslateSaberColor(const char* name)
 {
 	if (!Q_stricmp(name, "red"))
@@ -470,6 +651,7 @@ saber_colors_t TranslateSaberColor(const char* name)
 	}
 	return static_cast<saber_colors_t>(colour_array[0] + (colour_array[1] << 8) + (colour_array[2] << 16) + (1 << 24));
 }
+#endif
 
 static int MoveTypeNameToEnum(const char* name)
 {
@@ -479,11 +661,19 @@ static int MoveTypeNameToEnum(const char* name)
 	}
 	if (!Q_stricmp("walk", name))
 	{
+#ifdef SP_GAME
 		return MT_WALK;
+#else
+		return EF_WALK;
+#endif
 	}
 	if (!Q_stricmp("flyswim", name))
 	{
+#ifdef SP_GAME
 		return MT_FLYSWIM;
+#else
+		return EF2_FLYING;
+#endif
 	}
 	if (!Q_stricmp("static", name))
 	{
@@ -493,39 +683,11 @@ static int MoveTypeNameToEnum(const char* name)
 	return MT_STATIC;
 }
 
+#ifdef SP_GAME
 extern void CG_RegisterClientRenderInfo(clientInfo_t* ci, const renderInfo_t* ri);
-extern void CG_RegisterClientModels(int entityNum);
-extern void CG_RegisterNPCCustomSounds(clientInfo_t* ci);
-
-//#define CONVENIENT_ANIMATION_FILE_DEBUG_THING
-
-#ifdef CONVENIENT_ANIMATION_FILE_DEBUG_THING
-static void SpewDebugStuffToFile(animation_t* bgGlobalAnimations)
-{
-	char BGPAFtext[40000];
-	fileHandle_t f;
-	int i = 0;
-
-	gi.FS_FOpenFile("file_of_debug_stuff_SP.txt", &f, FS_WRITE);
-
-	if (!f)
-	{
-		return;
-	}
-
-	BGPAFtext[0] = 0;
-
-	while (i < MAX_ANIMATIONS)
-	{
-		strcat(BGPAFtext, va("%i %i\n", i, bgGlobalAnimations[i].frameLerp));
-		i++;
-	}
-
-	gi.FS_Write(BGPAFtext, strlen(BGPAFtext), f);
-	gi.FS_FCloseFile(f);
-}
 #endif
 
+#ifdef SP_GAME
 static int CG_CheckAnimFrameForEventType(const animevent_t* anim_events, const int key_frame, const animEventType_t event_type, const unsigned short modelIndex)
 {
 	for (int i = 0; i < MAX_ANIM_EVENTS; i++)
@@ -1410,7 +1572,7 @@ int G_AnimGLAOffset(const int file_index, const int gla_slot)
 	return cine_gla - normal_gla;
 }
 
-int G_ParseAnimFileSet(const char* skeletonName, const char* model_name = nullptr)
+int G_ParseAnimFileSet(const char* skeletonName, const char* model_name)
 {
 	int file_index = 0;
 
@@ -1456,7 +1618,6 @@ int G_ParseAnimFileSet(const char* skeletonName, const char* model_name = nullpt
 			animations[i].numFrames = 0;
 			animations[i].loopFrames = -1;
 			animations[i].frameLerp = 100;
-			//			animations[i].initialLerp	= 100;
 			animations[i].glaIndex = 0;
 		}
 
@@ -1707,11 +1868,41 @@ int G_ModelSetStyle(const char* model_name)
 		const int got = len < static_cast<int>(sizeof buf) ? len : static_cast<int>(sizeof buf);
 		cgi_FS_Read(buf, got, f);
 		char anim_name[MAX_QPATH] = {};
+#else
+// The style of the humanoid set a model folder's model.glm names (md_animstyle_sets.h), 0 for none; read once per folder
+int G_ModelSetStyle(const char* model_name)
+{
+	static char cachedName[256][MAX_QPATH];
+	static int cachedStyle[256];
+	static int numCached = 0;
+	char path[MAX_QPATH] = { 0 }, buf[136] = { 0 }, anim_name[MAX_QPATH] = { 0 };
+	fileHandle_t f = 0;
+	int style = 0;
+
+	if (!model_name || !model_name[0])
+	{
+		return 0;
+	}
+	for (int i = 0; i < numCached; i++)
+	{
+		if (!Q_stricmp(cachedName[i], model_name))
+		{
+			return cachedStyle[i];
+		}
+	}
+	Com_sprintf(path, sizeof path, "models/players/%s/model.glm", model_name);
+	const int len = trap->FS_Open(path, &f, FS_READ);
+	if (len > 0 && f)
+	{
+		const int got = len < (int)sizeof buf ? len : (int)sizeof buf;
+		trap->FS_Read(buf, got, f);
+#endif
 		MD_GlmAnimName(buf, got, anim_name, sizeof anim_name);
 		style = MD_StyleForAnimSet(anim_name);
 	}
 	if (f)
 	{
+#ifdef SP_GAME
 		cgi_FS_FCloseFile(f);
 	}
 	cache[key] = style;
@@ -1763,10 +1954,6 @@ void G_SyncAnimStyleSet(const gentity_t* ent)
 		client->clientInfo.animFileIndex = wanted;
 	}
 }
-
-extern cvar_t* g_char_model;
-extern Animationstyles_t G_PlayerAnimationStyleFor(const gentity_t* ent);
-int G_ModelSetStyle(const char* model_name);
 
 void G_LoadAnimFileSet(gentity_t* ent, const char* p_model_name)
 {
@@ -1848,9 +2035,21 @@ void G_LoadAnimFileSet(gentity_t* ent, const char* p_model_name)
 #endif
 	}
 }
+#else
+		trap->FS_Close(f);
+	}
+	if (numCached < 256)
+	{
+		Q_strncpyz(cachedName[numCached], model_name, sizeof cachedName[0]);
+		cachedStyle[numCached++] = style;
+	}
+	return style;
+}
+#endif
 
 void NPC_PrecacheAnimationCFG(const char* npc_type)
 {
+#ifdef SP_GAME
 	const char* token = nullptr;
 	const char* value = nullptr;
 	const char* p = nullptr;
@@ -2003,38 +2202,36 @@ static void NPC_PrecacheWeapons(const team_t player_team, const int spawnflags, 
 		}
 	}
 }
-
-extern void npc_shadow_trooper_precache();
-extern void NPC_Gonk_Precache();
-extern void NPC_Mouse_Precache();
-extern void NPC_Seeker_Precache();
-extern void NPC_Remote_Precache();
-extern void NPC_R2D2_Precache();
-extern void NPC_R5D2_Precache();
-extern void NPC_Probe_Precache();
-extern void NPC_Interrogator_Precache();
-extern void NPC_MineMonster_Precache();
-extern void NPC_Howler_Precache();
 extern void NPC_Rancor_Precache();
 extern void NPC_MutantRancor_Precache();
-extern void NPC_Wampa_Precache();
-extern void NPC_ATST_Precache();
-extern void NPC_Sentry_Precache();
-extern void NPC_Mark1_Precache();
-extern void NPC_Mark2_Precache();
-extern void NPC_Protocol_Precache();
-extern void Boba_Precache();
 extern void RT_Precache();
 extern void SandCreature_Precache();
 extern void npc_tavion_scepter_precache();
 extern void npc_tavion_sith_sword_precache();
-extern void npc_rosh_dark_precache();
 extern void NPC_Tusken_Precache();
 extern void NPC_Saboteur_Precache();
 extern void npc_cultist_destroyer_precache();
-extern void NPC_GalakMech_Precache();
+#else
+}
 
-static void NPC_Jawa_Precache()
+extern int NPC_WeaponsForTeam(const npcteam_t team, const int spawnflags, const char* NPC_type);
+
+static void NPC_PrecacheWeapons(npcteam_t player_team, int spawnflags, char* np_ctype)
+{
+	const int weapons = NPC_WeaponsForTeam(player_team, spawnflags, np_ctype);
+
+	for (int cur_weap = WP_SABER; cur_weap < WP_NUM_OWNABLE_WEAPONS; cur_weap++)
+	{
+		if (WP_MASK_HAS(weapons, cur_weap))
+		{
+			RegisterItem(BG_FindItemForWeapon(cur_weap));
+		}
+	}
+
+}
+#endif
+
+static void NPC_Jawa_Precache(void)
 {
 	for (int i = 1; i < 7; i++)
 	{
@@ -2042,9 +2239,22 @@ static void NPC_Jawa_Precache()
 	}
 	G_SoundIndex("sound/chars/jawa/misc/ooh-tee-nee.wav");
 }
+#ifndef SP_GAME
+extern void NPC_MutantRancor_Precache(void);
+extern void NPC_Rancor_Precache(void);
+extern void NPC_Saboteur_Precache(void);
+extern void npc_tavion_scepter_precache(void);
+extern void npc_tavion_sith_sword_precache(void);
+extern void NPC_Tusken_Precache(void);
+extern void RT_Precache(void);
+extern void SandCreature_Precache(void);
+extern void npc_cultist_destroyer_precache(void);
+void NPC_Tusken_Precache(void);
+#endif
 
 void NPC_PrecacheByClassName(const char* type)
 {
+	//Precashes the extra fx/effects/etc used by special NPCs
 	if (!type || !type[0])
 	{
 		return;
@@ -2106,6 +2316,24 @@ void NPC_PrecacheByClassName(const char* type)
 	{
 		NPC_Howler_Precache();
 	}
+#ifndef SP_GAME
+	else if (!Q_stricmp("sentry", type))
+	{
+		NPC_Sentry_Precache();
+	}
+	else if (!Q_stricmpn("protocol", type, 8))
+	{
+		NPC_Protocol_Precache();
+	}
+	else if (!Q_stricmp("galak_mech", type))
+	{
+		NPC_GalakMech_Precache();
+	}
+	else if (!Q_stricmp("wampa", type))
+	{
+		NPC_Wampa_Precache();
+	}
+#endif
 	else if (!Q_stricmp("rancor", type))
 	{
 		NPC_Rancor_Precache();
@@ -2113,15 +2341,18 @@ void NPC_PrecacheByClassName(const char* type)
 	else if (!Q_stricmp("mutant_rancor", type))
 	{
 		NPC_Rancor_Precache();
-		NPC_MutantRancor_Precache();
+		NPC_MutantRancor_Precache(); // (SP: breath attack)
+#ifdef SP_GAME
 	}
 	else if (!Q_stricmp("wampa", type))
 	{
 		NPC_Wampa_Precache();
+#endif
 	}
 	else if (!Q_stricmp("sand_creature", type))
 	{
 		SandCreature_Precache();
+#ifdef SP_GAME
 	}
 	else if (!Q_stricmp("sentry", type))
 	{
@@ -2134,6 +2365,7 @@ void NPC_PrecacheByClassName(const char* type)
 	else if (!Q_stricmp("galak_mech", type))
 	{
 		NPC_GalakMech_Precache();
+#endif
 	}
 	else if (!Q_stricmp("boba_fett", type))
 	{
@@ -2177,6 +2409,7 @@ void NPC_PrecacheByClassName(const char* type)
 	}
 }
 
+#ifdef SP_GAME
 /*
 void NPC_Precache ( char *NPCName )
 
@@ -2190,14 +2423,26 @@ void CG_NPC_Precache(gentity_t* spawner)
 	team_t player_team = TEAM_FREE;
 	faction_t friendlyfaction = FACTION_SOLO;
 	faction_t enemyfaction = FACTION_DARK;
-	const char* token = nullptr;
-	const char* value = nullptr;
-	const char* p = nullptr;
-	char* patch = nullptr;
+#else
+void NPC_Precache(gentity_t* spawner)
+{
+	npcteam_t playerTeam = NPCTEAM_FREE;
+#endif
+	const char* token = NULL;
+	const char* value = NULL;
+	const char* p = NULL;
+	char* patch = NULL;
+#ifdef SP_GAME
 	qboolean md3_model = qfalse;
 	char player_model[MAX_QPATH] = { 0 };
 	char customSkin[MAX_QPATH] = {};
 	Animationstyles_t animationstyle = CS_DEFAULT;
+#else
+	qboolean md3Model = qfalse;
+	char playerModel[MAX_QPATH] = { 0 };
+	char customSkin[MAX_QPATH] = { 0 };
+	char sessionName[MAX_QPATH + 15] = { 0 };
+#endif
 
 	if (!Q_stricmp("random", spawner->NPC_type))
 	{
@@ -2207,6 +2452,7 @@ void CG_NPC_Precache(gentity_t* spawner)
 
 	strcpy(customSkin, "default");
 
+#ifdef SP_GAME
 	p = NPCParms;
 	COM_BeginParseSession();
 
@@ -2246,11 +2492,36 @@ void CG_NPC_Precache(gentity_t* spawner)
 		char sound[MAX_QPATH] = {};
 		COM_EndParseSession(); // if still in session (or using continue;)
 		COM_BeginParseSession();
+#else
+	// look for the right NPC (in a mission SP's definition of it first)
+	Com_sprintf(sessionName, sizeof sessionName, "NPC_Precache(%s)", spawner->NPC_type);
+	p = NPC_ParmsFor(spawner->NPC_type);
+	COM_BeginParseSession(sessionName);
+
+	if (!p)
+	{
+		return;
+	}
+
+	if (BG_ParseLiteral(&p, "{"))
+	{
+		return;
+	}
+
+	// parse the NPC info block
+	while (1)
+	{
+		char sound[MAX_QPATH] = { 0 };
+#endif
 		token = COM_ParseExt(&p, qtrue);
 		if (!token[0])
 		{
+#ifdef SP_GAME
 			gi.Printf(S_COLOR_RED"ERROR: unexpected EOF while parsing '%s'\n", spawner->NPC_type);
 			COM_EndParseSession();
+#else
+			Com_Printf(S_COLOR_RED"ERROR: unexpected EOF while parsing '%s'\n", spawner->NPC_type);
+#endif
 			return;
 		}
 
@@ -2272,9 +2543,14 @@ void CG_NPC_Precache(gentity_t* spawner)
 			}
 			else
 			{
+#ifdef SP_GAME
 				Q_strncpyz(ri.headModelName, value, sizeof ri.headModelName);
 			}
 			md3_model = qtrue;
+#else
+			}
+			md3Model = qtrue;
+#endif
 			continue;
 		}
 
@@ -2291,9 +2567,14 @@ void CG_NPC_Precache(gentity_t* spawner)
 			}
 			else
 			{
+#ifdef SP_GAME
 				Q_strncpyz(ri.torsoModelName, value, sizeof ri.torsoModelName);
 			}
 			md3_model = qtrue;
+#else
+			}
+			md3Model = qtrue;
+#endif
 			continue;
 		}
 
@@ -2304,8 +2585,13 @@ void CG_NPC_Precache(gentity_t* spawner)
 			{
 				continue;
 			}
+#ifdef SP_GAME
 			Q_strncpyz(ri.legsModelName, value, sizeof ri.legsModelName);
 			md3_model = qtrue;
+#else
+			Q_strncpyz(playerModel, value, sizeof playerModel);
+			md3Model = qtrue;
+#endif
 			continue;
 		}
 
@@ -2316,8 +2602,13 @@ void CG_NPC_Precache(gentity_t* spawner)
 			{
 				continue;
 			}
+#ifdef SP_GAME
 			Q_strncpyz(player_model, value, sizeof player_model);
 			md3_model = qfalse;
+#else
+			Q_strncpyz(playerModel, value, sizeof playerModel);
+			md3Model = qfalse;
+#endif
 			continue;
 		}
 
@@ -2335,10 +2626,14 @@ void CG_NPC_Precache(gentity_t* spawner)
 		// playerTeam
 		if (!Q_stricmp(token, "playerTeam") /*&& spawner != player*/)
 		{
+#ifndef SP_GAME
+			char tk[4096] = { 0 };
+#endif
 			if (COM_ParseString(&p, &value))
 			{
 				continue;
 			}
+#ifdef SP_GAME
 			player_team = static_cast<team_t>(GetIDForString(TeamTable, token));
 			continue;
 		}
@@ -2372,6 +2667,10 @@ void CG_NPC_Precache(gentity_t* spawner)
 			}
 
 			animationstyle = static_cast<Animationstyles_t>(GetIDForString(AnimationstylesTable, value));
+#else
+			Com_sprintf(tk, sizeof tk, "NPC%s", token);
+			playerTeam = (npcteam_t)(team_t)GetIDForString(TeamTable, tk);
+#endif
 
 			continue;
 		}
@@ -2383,7 +2682,7 @@ void CG_NPC_Precache(gentity_t* spawner)
 			{
 				continue;
 			}
-			if (!(spawner->svFlags & SVF_NO_BASIC_SOUNDS))
+			if (!(spawner->SHR_svFlags & SVF_NO_BASIC_SOUNDS))
 			{
 				//FIXME: store this in some sound field or parse in the soundTable like the animTable...
 				Q_strncpyz(sound, value, sizeof sound);
@@ -2392,7 +2691,11 @@ void CG_NPC_Precache(gentity_t* spawner)
 				{
 					*patch = 0;
 				}
+#ifdef SP_GAME
 				ci.customBasicSoundDir = G_NewString(sound);
+#else
+				spawner->s.csSounds_Std = G_SoundIndex(va("*$%s", sound));
+#endif
 			}
 			continue;
 		}
@@ -2404,7 +2707,7 @@ void CG_NPC_Precache(gentity_t* spawner)
 			{
 				continue;
 			}
-			if (!(spawner->svFlags & SVF_NO_COMBAT_SOUNDS))
+			if (!(spawner->SHR_svFlags & SVF_NO_COMBAT_SOUNDS))
 			{
 				//FIXME: store this in some sound field or parse in the soundTable like the animTable...
 				Q_strncpyz(sound, value, sizeof sound);
@@ -2413,7 +2716,11 @@ void CG_NPC_Precache(gentity_t* spawner)
 				{
 					*patch = 0;
 				}
+#ifdef SP_GAME
 				ci.customCombatSoundDir = G_NewString(sound);
+#else
+				spawner->s.csSounds_Combat = G_SoundIndex(va("*$%s", sound));
+#endif
 			}
 			continue;
 		}
@@ -2425,7 +2732,7 @@ void CG_NPC_Precache(gentity_t* spawner)
 			{
 				continue;
 			}
-			if (!(spawner->svFlags & SVF_NO_EXTRA_SOUNDS))
+			if (!(spawner->SHR_svFlags & SVF_NO_EXTRA_SOUNDS))
 			{
 				//FIXME: store this in some sound field or parse in the soundTable like the animTable...
 				Q_strncpyz(sound, value, sizeof sound);
@@ -2434,7 +2741,11 @@ void CG_NPC_Precache(gentity_t* spawner)
 				{
 					*patch = 0;
 				}
+#ifdef SP_GAME
 				ci.customExtraSoundDir = G_NewString(sound);
+#else
+				spawner->s.csSounds_Extra = G_SoundIndex(va("*$%s", sound));
+#endif
 			}
 			continue;
 		}
@@ -2446,7 +2757,7 @@ void CG_NPC_Precache(gentity_t* spawner)
 			{
 				continue;
 			}
-			if (!(spawner->svFlags & SVF_NO_EXTRA_SOUNDS))
+			if (!(spawner->SHR_svFlags & SVF_NO_EXTRA_SOUNDS))
 			{
 				//FIXME: store this in some sound field or parse in the soundTable like the animTable...
 				Q_strncpyz(sound, value, sizeof sound);
@@ -2455,7 +2766,32 @@ void CG_NPC_Precache(gentity_t* spawner)
 				{
 					*patch = 0;
 				}
+#ifdef SP_GAME
 				ci.customJediSoundDir = G_NewString(sound);
+#else
+				spawner->s.csSounds_Jedi = G_SoundIndex(va("*$%s", sound));
+			}
+			continue;
+		}
+
+		// sndcallout
+		if (!Q_stricmp(token, "sndcallout"))
+		{
+			if (COM_ParseString(&p, &value))
+			{
+				continue;
+			}
+			if (!(spawner->r.svFlags & SVF_NO_EXTRA_SOUNDS))
+			{
+				//FIXME: store this in some sound field or parse in the soundTable like the animTable...
+				Q_strncpyz(sound, value, sizeof sound);
+				patch = strstr(sound, "/");
+				if (patch)
+				{
+					*patch = 0;
+				}
+				spawner->s.csSounds_Custom = G_SoundIndex(va("*$%s", sound));
+#endif
 			}
 			continue;
 		}
@@ -2467,6 +2803,8 @@ void CG_NPC_Precache(gentity_t* spawner)
 			{
 				continue;
 			}
+
+#ifdef SP_GAME
 			int weap = GetIDForString(WPTable, value);
 			if (weap >= WP_NONE && weap < WP_NUM_WEAPONS)
 			{
@@ -2566,18 +2904,55 @@ void CG_NPC_Precache(gentity_t* spawner)
 
 	//precache this NPC's possible weapons
 	NPC_PrecacheWeapons(player_team, spawner->spawnflags, spawner->NPC_type);
+#else
+			const int curWeap = GetIDForString(WPTable, value);
+
+			if (curWeap > WP_NONE && curWeap < WP_NUM_WEAPONS)
+			{
+				RegisterItem(BG_FindItemForWeapon(curWeap));
+			}
+		}
+	}
+
+	// If we're not a vehicle, then an error here would be valid...
+	if (!spawner->client || spawner->client->NPC_class != CLASS_VEHICLE)
+	{
+		//adding in md3 NPC support
+
+		if (md3Model)
+		{
+		}
+		else
+		{
+			char modelName[MAX_QPATH] = { 0 };
+			//if we have a model/skin then index them so they'll be registered immediately
+			//when the client gets a configstring update.
+			Com_sprintf(modelName, sizeof modelName, "models/players/%s/model.glm", playerModel);
+			if (customSkin[0])
+			{
+				//append it after a *
+				strcat(modelName, va("*%s", customSkin));
+			}
+			G_ModelIndex(modelName);
+		}
+	}
+
+	//precache this NPC's possible weapons
+	NPC_PrecacheWeapons(playerTeam, spawner->spawnflags, spawner->NPC_type);
+#endif
 
 	// Anything else special about them
 	NPC_PrecacheByClassName(spawner->NPC_type);
 
+#ifdef SP_GAME
 	CG_RegisterNPCCustomSounds(&ci);
+#endif
 }
 
-static void NPC_BuildRandom()
+static void NPC_BuildRandom(void)
 {}
 
-extern void G_MatchPlayerWeapon(gentity_t* ent);
-extern void G_InitPlayerFromCvars(gentity_t* ent);
+#ifdef SP_GAME
 extern void g_set_g2_player_model(gentity_t* ent, const char* model_name, const char* customSkin, const char* surf_off, const char* surf_on);
 
 // The surfOff / surfOn lists of an NPC's block in the .npc files ("" when it has none, or no such NPC), the way
@@ -2643,28 +3018,91 @@ void NPC_GetSurfaceParms(const char* npc_name, char* surf_off, const int off_siz
 
 extern qboolean G_InitPlayerLookFromPlayer(gentity_t* ent);
 extern qboolean G_IsPlayerStandIn(const gentity_t* ent, const char* type);
-extern qboolean G_PlayerHasOwnCharacter();
+#else
+extern void SetupGameGhoul2Model(gentity_t* ent, char* modelname, char* skinName);
+
+// (2026-12-16) An NPC saber's configstring for the cgame: "@name|c0,c1,..." - its blade colours (hex, one per blade),
+// as SP draws them: from its NPC file's saberColor lines, a script or its saber file, a random one chosen once (here).
+// MP's cgame loaded the saber by name only and drew the file's colour, or a random one of its own. The model
+// configstrings are shared with the models (MAX_MODELS): with fewer than 32 of them free, "@name" as before.
+int NPC_SaberConfigIndex(const gentity_t* npc, const int saberNum)
+{
+	char cs[MAX_STRING_CHARS];
+	int used = 0;
+
+	if (!npc || !npc->client || saberNum < 0 || saberNum >= MAX_SABERS)
+	{
+		return 0;
+	}
+	const saberInfo_t* saber = &npc->client->saber[saberNum];
+	if (!saber->model[0] || !saber->name[0])
+	{
+		return 0;
+	}
+	const int blades = saber->numBlades > 0 && saber->numBlades <= MAX_BLADES ? saber->numBlades : 1;
+	Com_sprintf(cs, sizeof cs, "@%s|", saber->name);
+	for (int n = 0; n < blades; n++)
+	{
+		Q_strcat(cs, sizeof cs, va(n ? ",%x" : "%x", (unsigned int)saber->blade[n].color));
+	}
+	for (int i = 1; i < MAX_MODELS; i++)
+	{
+		char s[MAX_STRING_CHARS];
+		trap->GetConfigstring(CS_MODELS + i, s, sizeof s);
+		if (!s[0])
+		{
+			break;
+		}
+		if (!strcmp(s, cs))
+		{
+			return i;
+		}
+		used = i;
+	}
+	return used < MAX_MODELS - 32 ? G_ModelIndex(cs) : G_ModelIndex(va("@%s", saber->name));
+}
+
+// Jedi Outcast's stand-in for the player in its scenes: Kyle, by the NPC's type, on one of its maps (2026-12-20)
+qboolean G_OutcastKyleType(const char* type)
+{
+	return level.is_outcast_map && type && (!Q_stricmp(type, "kyle") || !Q_stricmp(type, "kylejk2")) ? qtrue : qfalse;
+}
+#endif
 
 qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 {
-	const char* value = nullptr;
-	const char* p = nullptr;
+	const char* value = NULL;
+	const char* p = NULL;
 	int n = 0;
 	float f = 0.0f;
-	char player_model[MAX_QPATH] = {};
-	char customSkin[MAX_QPATH] = {};
+	char player_model[MAX_QPATH] = { 0 };
+	char customSkin[MAX_QPATH] = { 0 };
+#ifdef SP_GAME
 	clientInfo_t* ci = &npc->client->clientInfo;
+#else
+	int npcAnimStyle = -1; // the NPC file's animationstyle line (ANIMSTYLE_*), -1 = none
+#endif
 	renderInfo_t* ri = &npc->client->renderInfo;
-	gNPCstats_t* stats = nullptr;
+	gNPCstats_t* stats = NULL;
 	qboolean md3_model = qtrue;
 	char surfOff[1024] = { 0 };
 	char surfOn[1024] = { 0 };
 	qboolean parsing_player = qfalse;
 
+#ifdef SP_GAME
 	qboolean forced_rgb_saber_colours[MAX_SABERS][MAX_BLADES] = {
 		{ qfalse, qfalse, qfalse, qfalse, qfalse, qfalse, qfalse, qfalse },
 		{ qfalse, qfalse, qfalse, qfalse, qfalse, qfalse, qfalse, qfalse }
 	};
+#else
+	vec3_t player_mins = { 0 };
+	vec3_t player_maxs = { 0 };
+	int force_skin = 0;
+	int npcSaber2 = 0;
+
+	VectorSet(player_mins, -15, -15, DEFAULT_MINS_2);
+	VectorSet(player_maxs, 15, 15, DEFAULT_MAXS_2);
+#endif
 
 	strcpy(customSkin, "default");
 	if (!npc_name || !npc_name[0])
@@ -2672,7 +3110,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 		npc_name = "Player";
 	}
 
-	if (!npc->s.number && npc->client != nullptr)
+	if (!npc->s.number && npc->client != NULL)
 	{
 		//player, only want certain data
 		parsing_player = qtrue;
@@ -2682,13 +3120,13 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	{
 		stats = &npc->NPC->stats;
 
-		if ((g_SerenityJediEngineMode->integer > 1 /*&& g_spskill->integer > 1*/) && (g_npc_is_smart != nullptr && g_npc_is_smart->integer != 0))
+		if (SHR_SJE_MODE > 1 && SHR_CVAR_SET(g_npc_is_smart) && SHR_CVAR(g_npc_is_smart).integer != 0)
 		{
 			// fill in defaults
 			stats->sex = SEX_MALE;
 			stats->aggression = 5;
 			stats->aim = 5;
-			if (npc->client->NPC_class == CLASS_STORMTROOPER && (com_outcast && com_outcast->integer == 1))
+			if (npc->client->NPC_class == CLASS_STORMTROOPER && (SHR_CVAR_SET(com_outcast) && SHR_CVAR(com_outcast).integer == 1))
 			{
 				stats->earshot = 1024;
 			}
@@ -2702,7 +3140,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			stats->move = 5;
 			stats->reactions = 5;
 			stats->vfov = 120;
-			if (npc->client->NPC_class == CLASS_STORMTROOPER && (com_outcast && com_outcast->integer == 1))
+			if (npc->client->NPC_class == CLASS_STORMTROOPER && (SHR_CVAR_SET(com_outcast) && SHR_CVAR(com_outcast).integer == 1))
 			{
 				stats->vigilance = 0.5f;
 			}
@@ -2710,7 +3148,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			{
 				stats->vigilance = 1.0f;
 			}
-			if (npc->client->NPC_class == CLASS_STORMTROOPER && (com_outcast && com_outcast->integer == 1))
+			if (npc->client->NPC_class == CLASS_STORMTROOPER && (SHR_CVAR_SET(com_outcast) && SHR_CVAR(com_outcast).integer == 1))
 			{
 				stats->visrange = 1024;
 			}
@@ -2721,6 +3159,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 			stats->health = 0;
 
+#ifdef SP_GAME
 			if (npc->client->ps.weapon == WP_SABER)
 			{
 				stats->moveType = MT_WALK;
@@ -2729,11 +3168,12 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			{
 				stats->moveType = MT_RUNJUMP;
 			}
+#endif
 
 			stats->yawSpeed = 190;
 			stats->walkSpeed = 90;
 			stats->runSpeed = 300;
-			stats->acceleration = 25;
+			stats->acceleration = 25; //Increase/descrease speed this much per frame (20fps)
 		}
 		else
 		{
@@ -2750,10 +3190,12 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			stats->vfov = 60;
 			stats->vigilance = 0.1f;
 			stats->visrange = 1024;
+#ifdef SP_GAME
 			if (g_entities[ENTITYNUM_WORLD].max_health && stats->visrange > g_entities[ENTITYNUM_WORLD].max_health)
 			{
 				stats->visrange = g_entities[ENTITYNUM_WORLD].max_health;
 			}
+#endif
 			stats->health = 0;
 
 			stats->yawSpeed = 90;
@@ -2764,9 +3206,10 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	}
 	else
 	{
-		stats = nullptr;
+		stats = NULL;
 	}
 
+#ifdef SP_GAME
 	Q_strncpyz(ci->name, npc_name, sizeof ci->name);
 
 	npc->playerModel = -1;
@@ -2775,6 +3218,10 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	ri->headModelName[0] = 0;
 	ri->torsoModelName[0] = 0;
 	ri->legsModelName[0] = 0;
+#else
+	memset(surfOff, 0, sizeof surfOff);
+	memset(surfOn, 0, sizeof surfOn);
+#endif
 
 	ri->headYawRangeLeft = 80;
 	ri->headYawRangeRight = 80;
@@ -2785,6 +3232,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	ri->torsoPitchRangeUp = 30;
 	ri->torsoPitchRangeDown = 50;
 
+#ifdef SP_GAME
 	VectorCopy(playerMins, npc->mins);
 	VectorCopy(playerMaxs, npc->maxs);
 	npc->client->crouchheight = CROUCH_MAXS_2;
@@ -2798,6 +3246,12 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	{
 		npc->client->moveType = MT_RUNJUMP;
 	}
+#else
+	VectorCopy(player_mins, npc->r.mins);
+	VectorCopy(player_maxs, npc->r.maxs);
+	npc->client->ps.crouchheight = CROUCH_MAXS_2;
+	npc->client->ps.standheight = DEFAULT_MAXS_2;
+#endif
 
 	npc->client->dismemberProbHead = 100;
 	npc->client->dismemberProbArms = 100;
@@ -2805,6 +3259,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	npc->client->dismemberProbWaist = 100;
 	npc->client->dismemberProbLegs = 100;
 
+#ifdef SP_GAME
 	npc->s.modelScale[0] = npc->s.modelScale[1] = npc->s.modelScale[2] = 1.0f;
 
 	// MD NPC attributes defaults
@@ -2816,6 +3271,12 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	npc->client->charKOTORWeapons = 0;
 
 	ri->customRGBA[0] = ri->customRGBA[1] = ri->customRGBA[2] = ri->customRGBA[3] = 0xFFu;
+#else
+	npc->client->ps.customRGBA[0] = 255;
+	npc->client->ps.customRGBA[1] = 255;
+	npc->client->ps.customRGBA[2] = 255;
+	npc->client->ps.customRGBA[3] = 255;
+#endif
 
 	if (!Q_stricmp("random", npc_name))
 	{
@@ -2824,8 +3285,12 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	}
 	else
 	{
-		char* patch = nullptr;
-		const char* token = nullptr;
+#ifndef SP_GAME
+		char session_name[MAX_QPATH + 17] = { 0 };
+#endif
+		char* patch = NULL;
+		const char* token = NULL;
+#ifdef SP_GAME
 		p = NPCParms;
 		COM_BeginParseSession();
 #ifdef _WIN32
@@ -2862,15 +3327,34 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 		// SJE: whether this file names a second saber (a new first saber without one drops one left from before)
 		bool parsed_saber2 = false;
-		// parse the NPC info block
-		while (true)
+#else
+		int fp = 0;
+
+		// look for the right NPC (in a mission SP's definition of it first)
+		Com_sprintf(session_name, sizeof session_name, "NPC_ParseParms(%s)", npc_name);
+		p = NPC_ParmsFor(npc_name);
+		COM_BeginParseSession(session_name);
+		if (!p)
 		{
-			char sound[MAX_QPATH] = {};
+			return qfalse;
+		}
+
+		if (BG_ParseLiteral(&p, "{"))
+		{
+			return qfalse;
+		}
+#endif
+		// parse the NPC info block
+		while (qtrue)
+		{
+			char sound[MAX_QPATH] = { 0 };
 			token = COM_ParseExt(&p, qtrue);
 			if (!token[0])
 			{
-				gi.Printf(S_COLOR_RED"ERROR: unexpected EOF while parsing '%s'\n", npc_name);
+				SHR_Printf(S_COLOR_RED"ERROR: unexpected EOF while parsing '%s'\n", npc_name);
+#ifdef SP_GAME
 				COM_EndParseSession();
+#endif
 				return qfalse;
 			}
 
@@ -2891,358 +3375,358 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 				if (!Q_stricmp(value, "random"))
 				{
-					ri->customRGBA[0] = Q_irand(0, 255);
-					ri->customRGBA[1] = Q_irand(0, 255);
-					ri->customRGBA[2] = Q_irand(0, 255);
-					ri->customRGBA[3] = 255;
+					SHR_customRGBA(ri, npc)[0] = Q_irand(0, 255);
+					SHR_customRGBA(ri, npc)[1] = Q_irand(0, 255);
+					SHR_customRGBA(ri, npc)[2] = Q_irand(0, 255);
+					SHR_customRGBA(ri, npc)[3] = 255;
 				}
 				else if (!Q_stricmp(value, "random1"))
 				{
-					ri->customRGBA[3] = 255;
+					SHR_customRGBA(ri, npc)[3] = 255;
 					switch (Q_irand(0, 5))
 					{
 					default:
 					case 0:
-						ri->customRGBA[0] = 127;
-						ri->customRGBA[1] = 153;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 127;
+						SHR_customRGBA(ri, npc)[1] = 153;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 1:
-						ri->customRGBA[0] = 177;
-						ri->customRGBA[1] = 29;
-						ri->customRGBA[2] = 13;
+						SHR_customRGBA(ri, npc)[0] = 177;
+						SHR_customRGBA(ri, npc)[1] = 29;
+						SHR_customRGBA(ri, npc)[2] = 13;
 						break;
 					case 2:
-						ri->customRGBA[0] = 47;
-						ri->customRGBA[1] = 90;
-						ri->customRGBA[2] = 40;
+						SHR_customRGBA(ri, npc)[0] = 47;
+						SHR_customRGBA(ri, npc)[1] = 90;
+						SHR_customRGBA(ri, npc)[2] = 40;
 						break;
 					case 3:
-						ri->customRGBA[0] = 181;
-						ri->customRGBA[1] = 207;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 181;
+						SHR_customRGBA(ri, npc)[1] = 207;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 4:
-						ri->customRGBA[0] = 138;
-						ri->customRGBA[1] = 83;
-						ri->customRGBA[2] = 0;
+						SHR_customRGBA(ri, npc)[0] = 138;
+						SHR_customRGBA(ri, npc)[1] = 83;
+						SHR_customRGBA(ri, npc)[2] = 0;
 						break;
 					case 5:
-						ri->customRGBA[0] = 254;
-						ri->customRGBA[1] = 199;
-						ri->customRGBA[2] = 14;
+						SHR_customRGBA(ri, npc)[0] = 254;
+						SHR_customRGBA(ri, npc)[1] = 199;
+						SHR_customRGBA(ri, npc)[2] = 14;
 						break;
 					}
 				}
 				else if (!Q_stricmp(value, "jedi_hf"))
 				{
-					ri->customRGBA[3] = 255;
+					SHR_customRGBA(ri, npc)[3] = 255;
 					switch (Q_irand(0, 7))
 					{
 					default:
 					case 0: //red1
-						ri->customRGBA[0] = 165;
-						ri->customRGBA[1] = 48;
-						ri->customRGBA[2] = 21;
+						SHR_customRGBA(ri, npc)[0] = 165;
+						SHR_customRGBA(ri, npc)[1] = 48;
+						SHR_customRGBA(ri, npc)[2] = 21;
 						break;
 					case 1: //yellow1
-						ri->customRGBA[0] = 254;
-						ri->customRGBA[1] = 230;
-						ri->customRGBA[2] = 132;
+						SHR_customRGBA(ri, npc)[0] = 254;
+						SHR_customRGBA(ri, npc)[1] = 230;
+						SHR_customRGBA(ri, npc)[2] = 132;
 						break;
 					case 2: //bluegray
-						ri->customRGBA[0] = 181;
-						ri->customRGBA[1] = 207;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 181;
+						SHR_customRGBA(ri, npc)[1] = 207;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 3: //pink
-						ri->customRGBA[0] = 233;
-						ri->customRGBA[1] = 183;
-						ri->customRGBA[2] = 208;
+						SHR_customRGBA(ri, npc)[0] = 233;
+						SHR_customRGBA(ri, npc)[1] = 183;
+						SHR_customRGBA(ri, npc)[2] = 208;
 						break;
 					case 4: //lt blue
-						ri->customRGBA[0] = 161;
-						ri->customRGBA[1] = 226;
-						ri->customRGBA[2] = 240;
+						SHR_customRGBA(ri, npc)[0] = 161;
+						SHR_customRGBA(ri, npc)[1] = 226;
+						SHR_customRGBA(ri, npc)[2] = 240;
 						break;
 					case 5: //blue
-						ri->customRGBA[0] = 101;
-						ri->customRGBA[1] = 159;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 101;
+						SHR_customRGBA(ri, npc)[1] = 159;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 6: //orange
-						ri->customRGBA[0] = 255;
-						ri->customRGBA[1] = 157;
-						ri->customRGBA[2] = 114;
+						SHR_customRGBA(ri, npc)[0] = 255;
+						SHR_customRGBA(ri, npc)[1] = 157;
+						SHR_customRGBA(ri, npc)[2] = 114;
 						break;
 					case 7: //violet
-						ri->customRGBA[0] = 216;
-						ri->customRGBA[1] = 160;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 216;
+						SHR_customRGBA(ri, npc)[1] = 160;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					}
 				}
 				else if (!Q_stricmp(value, "jedi_hm"))
 				{
-					ri->customRGBA[3] = 255;
+					SHR_customRGBA(ri, npc)[3] = 255;
 					switch (Q_irand(0, 7))
 					{
 					default:
 					case 0: //yellow
-						ri->customRGBA[0] = 252;
-						ri->customRGBA[1] = 243;
-						ri->customRGBA[2] = 180;
+						SHR_customRGBA(ri, npc)[0] = 252;
+						SHR_customRGBA(ri, npc)[1] = 243;
+						SHR_customRGBA(ri, npc)[2] = 180;
 						break;
 					case 1: //blue
-						ri->customRGBA[0] = 69;
-						ri->customRGBA[1] = 109;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 69;
+						SHR_customRGBA(ri, npc)[1] = 109;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 2: //gold
-						ri->customRGBA[0] = 254;
-						ri->customRGBA[1] = 197;
-						ri->customRGBA[2] = 73;
+						SHR_customRGBA(ri, npc)[0] = 254;
+						SHR_customRGBA(ri, npc)[1] = 197;
+						SHR_customRGBA(ri, npc)[2] = 73;
 						break;
 					case 3: //orange
-						ri->customRGBA[0] = 178;
-						ri->customRGBA[1] = 78;
-						ri->customRGBA[2] = 18;
+						SHR_customRGBA(ri, npc)[0] = 178;
+						SHR_customRGBA(ri, npc)[1] = 78;
+						SHR_customRGBA(ri, npc)[2] = 18;
 						break;
 					case 4: //bluegreen
-						ri->customRGBA[0] = 112;
-						ri->customRGBA[1] = 153;
-						ri->customRGBA[2] = 161;
+						SHR_customRGBA(ri, npc)[0] = 112;
+						SHR_customRGBA(ri, npc)[1] = 153;
+						SHR_customRGBA(ri, npc)[2] = 161;
 						break;
 					case 5: //blue2
-						ri->customRGBA[0] = 123;
-						ri->customRGBA[1] = 182;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 123;
+						SHR_customRGBA(ri, npc)[1] = 182;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 6: //green2
-						ri->customRGBA[0] = 0;
-						ri->customRGBA[1] = 88;
-						ri->customRGBA[2] = 105;
+						SHR_customRGBA(ri, npc)[0] = 0;
+						SHR_customRGBA(ri, npc)[1] = 88;
+						SHR_customRGBA(ri, npc)[2] = 105;
 						break;
 					case 7: //violet
-						ri->customRGBA[0] = 138;
-						ri->customRGBA[1] = 0;
-						ri->customRGBA[2] = 0;
+						SHR_customRGBA(ri, npc)[0] = 138;
+						SHR_customRGBA(ri, npc)[1] = 0;
+						SHR_customRGBA(ri, npc)[2] = 0;
 						break;
 					}
 				}
 				else if (!Q_stricmp(value, "jedi_kdm"))
 				{
-					ri->customRGBA[3] = 255;
+					SHR_customRGBA(ri, npc)[3] = 255;
 					switch (Q_irand(0, 8))
 					{
 					default:
 					case 0: //blue
-						ri->customRGBA[0] = 85;
-						ri->customRGBA[1] = 120;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 85;
+						SHR_customRGBA(ri, npc)[1] = 120;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 1: //violet
-						ri->customRGBA[0] = 173;
-						ri->customRGBA[1] = 142;
-						ri->customRGBA[2] = 219;
+						SHR_customRGBA(ri, npc)[0] = 173;
+						SHR_customRGBA(ri, npc)[1] = 142;
+						SHR_customRGBA(ri, npc)[2] = 219;
 						break;
 					case 2: //brown1
-						ri->customRGBA[0] = 254;
-						ri->customRGBA[1] = 197;
-						ri->customRGBA[2] = 73;
+						SHR_customRGBA(ri, npc)[0] = 254;
+						SHR_customRGBA(ri, npc)[1] = 197;
+						SHR_customRGBA(ri, npc)[2] = 73;
 						break;
 					case 3: //orange
-						ri->customRGBA[0] = 138;
-						ri->customRGBA[1] = 83;
-						ri->customRGBA[2] = 0;
+						SHR_customRGBA(ri, npc)[0] = 138;
+						SHR_customRGBA(ri, npc)[1] = 83;
+						SHR_customRGBA(ri, npc)[2] = 0;
 						break;
 					case 4: //gold
-						ri->customRGBA[0] = 254;
-						ri->customRGBA[1] = 199;
-						ri->customRGBA[2] = 14;
+						SHR_customRGBA(ri, npc)[0] = 254;
+						SHR_customRGBA(ri, npc)[1] = 199;
+						SHR_customRGBA(ri, npc)[2] = 14;
 						break;
 					case 5: //blue2
-						ri->customRGBA[0] = 68;
-						ri->customRGBA[1] = 194;
-						ri->customRGBA[2] = 217;
+						SHR_customRGBA(ri, npc)[0] = 68;
+						SHR_customRGBA(ri, npc)[1] = 194;
+						SHR_customRGBA(ri, npc)[2] = 217;
 						break;
 					case 6: //red1
-						ri->customRGBA[0] = 170;
-						ri->customRGBA[1] = 3;
-						ri->customRGBA[2] = 30;
+						SHR_customRGBA(ri, npc)[0] = 170;
+						SHR_customRGBA(ri, npc)[1] = 3;
+						SHR_customRGBA(ri, npc)[2] = 30;
 						break;
 					case 7: //yellow1
-						ri->customRGBA[0] = 225;
-						ri->customRGBA[1] = 226;
-						ri->customRGBA[2] = 144;
+						SHR_customRGBA(ri, npc)[0] = 225;
+						SHR_customRGBA(ri, npc)[1] = 226;
+						SHR_customRGBA(ri, npc)[2] = 144;
 						break;
 					case 8: //violet2
-						ri->customRGBA[0] = 167;
-						ri->customRGBA[1] = 202;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 167;
+						SHR_customRGBA(ri, npc)[1] = 202;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					}
 				}
 				else if (!Q_stricmp(value, "jedi_rm"))
 				{
-					ri->customRGBA[3] = 255;
+					SHR_customRGBA(ri, npc)[3] = 255;
 					switch (Q_irand(0, 8))
 					{
 					default:
 					case 0: //blue
-						ri->customRGBA[0] = 127;
-						ri->customRGBA[1] = 153;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 127;
+						SHR_customRGBA(ri, npc)[1] = 153;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 1: //green1
-						ri->customRGBA[0] = 208;
-						ri->customRGBA[1] = 249;
-						ri->customRGBA[2] = 85;
+						SHR_customRGBA(ri, npc)[0] = 208;
+						SHR_customRGBA(ri, npc)[1] = 249;
+						SHR_customRGBA(ri, npc)[2] = 85;
 						break;
 					case 2: //blue2
-						ri->customRGBA[0] = 181;
-						ri->customRGBA[1] = 207;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 181;
+						SHR_customRGBA(ri, npc)[1] = 207;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 3: //gold
-						ri->customRGBA[0] = 138;
-						ri->customRGBA[1] = 83;
-						ri->customRGBA[2] = 0;
+						SHR_customRGBA(ri, npc)[0] = 138;
+						SHR_customRGBA(ri, npc)[1] = 83;
+						SHR_customRGBA(ri, npc)[2] = 0;
 						break;
 					case 4: //gold
-						ri->customRGBA[0] = 224;
-						ri->customRGBA[1] = 171;
-						ri->customRGBA[2] = 44;
+						SHR_customRGBA(ri, npc)[0] = 224;
+						SHR_customRGBA(ri, npc)[1] = 171;
+						SHR_customRGBA(ri, npc)[2] = 44;
 						break;
 					case 5: //green2
-						ri->customRGBA[0] = 49;
-						ri->customRGBA[1] = 155;
-						ri->customRGBA[2] = 131;
+						SHR_customRGBA(ri, npc)[0] = 49;
+						SHR_customRGBA(ri, npc)[1] = 155;
+						SHR_customRGBA(ri, npc)[2] = 131;
 						break;
 					case 6: //red1
-						ri->customRGBA[0] = 163;
-						ri->customRGBA[1] = 79;
-						ri->customRGBA[2] = 17;
+						SHR_customRGBA(ri, npc)[0] = 163;
+						SHR_customRGBA(ri, npc)[1] = 79;
+						SHR_customRGBA(ri, npc)[2] = 17;
 						break;
 					case 7: //violet2
-						ri->customRGBA[0] = 148;
-						ri->customRGBA[1] = 104;
-						ri->customRGBA[2] = 228;
+						SHR_customRGBA(ri, npc)[0] = 148;
+						SHR_customRGBA(ri, npc)[1] = 104;
+						SHR_customRGBA(ri, npc)[2] = 228;
 						break;
 					case 8: //green3
-						ri->customRGBA[0] = 138;
-						ri->customRGBA[1] = 136;
-						ri->customRGBA[2] = 0;
+						SHR_customRGBA(ri, npc)[0] = 138;
+						SHR_customRGBA(ri, npc)[1] = 136;
+						SHR_customRGBA(ri, npc)[2] = 0;
 						break;
 					}
 				}
 				else if (!Q_stricmp(value, "jedi_tf"))
 				{
-					ri->customRGBA[3] = 255;
+					SHR_customRGBA(ri, npc)[3] = 255;
 					switch (Q_irand(0, 5))
 					{
 					default:
 					case 0: //green1
-						ri->customRGBA[0] = 255;
-						ri->customRGBA[1] = 235;
-						ri->customRGBA[2] = 100;
+						SHR_customRGBA(ri, npc)[0] = 255;
+						SHR_customRGBA(ri, npc)[1] = 235;
+						SHR_customRGBA(ri, npc)[2] = 100;
 						break;
 					case 1: //blue1
-						ri->customRGBA[0] = 62;
-						ri->customRGBA[1] = 155;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 62;
+						SHR_customRGBA(ri, npc)[1] = 155;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 2: //red1
-						ri->customRGBA[0] = 255;
-						ri->customRGBA[1] = 110;
-						ri->customRGBA[2] = 120;
+						SHR_customRGBA(ri, npc)[0] = 255;
+						SHR_customRGBA(ri, npc)[1] = 110;
+						SHR_customRGBA(ri, npc)[2] = 120;
 						break;
 					case 3: //purple
-						ri->customRGBA[0] = 180;
-						ri->customRGBA[1] = 150;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 180;
+						SHR_customRGBA(ri, npc)[1] = 150;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 4: //flesh
-						ri->customRGBA[0] = 255;
-						ri->customRGBA[1] = 200;
-						ri->customRGBA[2] = 212;
+						SHR_customRGBA(ri, npc)[0] = 255;
+						SHR_customRGBA(ri, npc)[1] = 200;
+						SHR_customRGBA(ri, npc)[2] = 212;
 						break;
 					case 5: //base
-						ri->customRGBA[0] = 255;
-						ri->customRGBA[1] = 255;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 255;
+						SHR_customRGBA(ri, npc)[1] = 255;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					}
 				}
 				else if (!Q_stricmp(value, "jedi_zf"))
 				{
-					ri->customRGBA[3] = 255;
+					SHR_customRGBA(ri, npc)[3] = 255;
 					switch (Q_irand(0, 7))
 					{
 					default:
 					case 0: //red1
-						ri->customRGBA[0] = 204;
-						ri->customRGBA[1] = 19;
-						ri->customRGBA[2] = 21;
+						SHR_customRGBA(ri, npc)[0] = 204;
+						SHR_customRGBA(ri, npc)[1] = 19;
+						SHR_customRGBA(ri, npc)[2] = 21;
 						break;
 					case 1: //orange1
-						ri->customRGBA[0] = 255;
-						ri->customRGBA[1] = 107;
-						ri->customRGBA[2] = 40;
+						SHR_customRGBA(ri, npc)[0] = 255;
+						SHR_customRGBA(ri, npc)[1] = 107;
+						SHR_customRGBA(ri, npc)[2] = 40;
 						break;
 					case 2: //pink1
-						ri->customRGBA[0] = 255;
-						ri->customRGBA[1] = 148;
-						ri->customRGBA[2] = 155;
+						SHR_customRGBA(ri, npc)[0] = 255;
+						SHR_customRGBA(ri, npc)[1] = 148;
+						SHR_customRGBA(ri, npc)[2] = 155;
 						break;
 					case 3: //gold
-						ri->customRGBA[0] = 255;
-						ri->customRGBA[1] = 164;
-						ri->customRGBA[2] = 59;
+						SHR_customRGBA(ri, npc)[0] = 255;
+						SHR_customRGBA(ri, npc)[1] = 164;
+						SHR_customRGBA(ri, npc)[2] = 59;
 						break;
 					case 4: //violet1
-						ri->customRGBA[0] = 216;
-						ri->customRGBA[1] = 160;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 216;
+						SHR_customRGBA(ri, npc)[1] = 160;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 5: //blue1
-						ri->customRGBA[0] = 101;
-						ri->customRGBA[1] = 159;
-						ri->customRGBA[2] = 255;
+						SHR_customRGBA(ri, npc)[0] = 101;
+						SHR_customRGBA(ri, npc)[1] = 159;
+						SHR_customRGBA(ri, npc)[2] = 255;
 						break;
 					case 6: //blue2
-						ri->customRGBA[0] = 161;
-						ri->customRGBA[1] = 226;
-						ri->customRGBA[2] = 240;
+						SHR_customRGBA(ri, npc)[0] = 161;
+						SHR_customRGBA(ri, npc)[1] = 226;
+						SHR_customRGBA(ri, npc)[2] = 240;
 						break;
 					case 7: //blue3
-						ri->customRGBA[0] = 37;
-						ri->customRGBA[1] = 155;
-						ri->customRGBA[2] = 181;
+						SHR_customRGBA(ri, npc)[0] = 37;
+						SHR_customRGBA(ri, npc)[1] = 155;
+						SHR_customRGBA(ri, npc)[2] = 181;
 						break;
 					}
 				}
 				else
 				{
-					ri->customRGBA[0] = atoi(value);
+					SHR_customRGBA(ri, npc)[0] = atoi(value);
 
 					if (COM_ParseInt(&p, &n))
 					{
 						continue;
 					}
-					ri->customRGBA[1] = n;
+					SHR_customRGBA(ri, npc)[1] = n;
 
 					if (COM_ParseInt(&p, &n))
 					{
 						continue;
 					}
-					ri->customRGBA[2] = n;
+					SHR_customRGBA(ri, npc)[2] = n;
 
 					if (COM_ParseInt(&p, &n))
 					{
 						continue;
 					}
-					ri->customRGBA[3] = n;
+					SHR_customRGBA(ri, npc)[3] = n;
 				}
 				continue;
 			}
@@ -3257,16 +3741,20 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 				if (!Q_stricmp("none", value))
 				{
+#ifdef SP_GAME
 					ri->headModelName[0] = '\0';
+#endif
 					//Zero the head clamp range so the torso & legs don't lag behind
 					ri->headYawRangeLeft =
 						ri->headYawRangeRight =
 						ri->headPitchRangeUp =
 						ri->headPitchRangeDown = 0;
+#ifdef SP_GAME
 				}
 				else
 				{
 					Q_strncpyz(ri->headModelName, value, sizeof ri->headModelName);
+#endif
 				}
 				continue;
 			}
@@ -3281,16 +3769,20 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 				if (!Q_stricmp("none", value))
 				{
+#ifdef SP_GAME
 					ri->torsoModelName[0] = '\0';
+#endif
 					//Zero the torso clamp range so the legs don't lag behind
 					ri->torsoYawRangeLeft =
 						ri->torsoYawRangeRight =
 						ri->torsoPitchRangeUp =
 						ri->torsoPitchRangeDown = 0;
+#ifdef SP_GAME
 				}
 				else
 				{
 					Q_strncpyz(ri->torsoModelName, value, sizeof ri->torsoModelName);
+#endif
 				}
 				continue;
 			}
@@ -3302,9 +3794,25 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				{
 					continue;
 				}
+#ifdef SP_GAME
 				Q_strncpyz(ri->legsModelName, value, sizeof ri->legsModelName);
 				//Need to do this here to get the right index
 				ci->animFileIndex = G_ParseAnimFileSet(ri->legsModelName);
+#else
+				//md3 models use their legsmodel as their player model
+				Q_strncpyz(player_model, value, sizeof player_model);
+				continue;
+			}
+
+			// animationstyle (SP's "animationstyle CS_...", DH 2026-11-02): the NPC's style with the Master animation style
+			if (!Q_stricmp(token, "animationstyle"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				npcAnimStyle = G_AnimStyleFromCSName(value);
+#endif
 				continue;
 			}
 
@@ -3379,7 +3887,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				ri->headYawRangeLeft = n;
@@ -3396,7 +3904,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				ri->headYawRangeRight = n;
@@ -3413,7 +3921,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				ri->headPitchRangeUp = n;
@@ -3430,7 +3938,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				ri->headPitchRangeDown = n;
@@ -3447,7 +3955,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				ri->torsoYawRangeLeft = n;
@@ -3464,7 +3972,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				ri->torsoYawRangeRight = n;
@@ -3481,7 +3989,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				ri->torsoPitchRangeUp = n;
@@ -3498,7 +4006,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				ri->torsoPitchRangeDown = n;
@@ -3515,12 +4023,19 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (n != 100)
 				{
+#ifdef SP_GAME
 					npc->s.modelScale[0] = npc->s.modelScale[1] = npc->s.modelScale[2] = n / 100.0f;
+#else
+					npc->client->ps.iModelScale = BG_ModelScaleToNet(n); //so the client knows
+
+					// (n 0: no size, as before; else the size the client draws, 2026-12-22)
+					npc->modelScale[0] = npc->modelScale[1] = npc->modelScale[2] = n ? BG_ModelScale(npc->client->ps.iModelScale) : 0.0f;
+#endif
 				}
 				continue;
 			}
@@ -3535,12 +4050,16 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (n != 100)
 				{
+#ifdef SP_GAME
 					npc->s.modelScale[0] = n / 100.0f;
+#else
+					Com_Printf("MP doesn't support xyz scaling, use 'scale'.\n");
+#endif
 				}
 				continue;
 			}
@@ -3555,12 +4074,16 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (n != 100)
 				{
+#ifdef SP_GAME
 					npc->s.modelScale[1] = n / 100.0f;
+#else
+					Com_Printf("MP doesn't support xyz scaling, use 'scale'.\n");
+#endif
 				}
 				continue;
 			}
@@ -3575,12 +4098,16 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (n != 100)
 				{
+#ifdef SP_GAME
 					npc->s.modelScale[2] = n / 100.0f;
+#else
+					Com_Printf("MP doesn't support xyz scaling, use 'scale'.\n");
+#endif
 				}
 				continue;
 			}
@@ -3598,7 +4125,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 1 || n > 5)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3618,7 +4145,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 1 || n > 5)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3638,7 +4165,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (f < 0.0f)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3658,7 +4185,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 1 || n > 5)
 					{
-						gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3678,7 +4205,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 1 || n > 180)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3698,7 +4225,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 1 || n > 5)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3718,7 +4245,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 1 || n > 5)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3738,7 +4265,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 1 || n > 5)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3758,7 +4285,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (f < 0.0f)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3778,7 +4305,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 2 || n > 360)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3798,7 +4325,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (f < 0.0f)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -3818,17 +4345,19 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (f < 0.0f)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
 					{
 						stats->visrange = f;
+#ifdef SP_GAME
 						if (g_entities[ENTITYNUM_WORLD].max_health && stats->visrange > g_entities[ENTITYNUM_WORLD].
 							max_health)
 						{
 							stats->visrange = g_entities[ENTITYNUM_WORLD].max_health;
 						}
+#endif
 					}
 					continue;
 				}
@@ -3858,7 +4387,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (npc->NPC)
@@ -3867,7 +4396,11 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				else if (parsing_player)
 				{
+#ifdef SP_GAME
 					npc->client->ps.stats[STAT_MAX_HEALTH] = npc->client->pers.maxHealth = npc->max_health = n;
+#else
+					npc->client->ps.stats[STAT_MAX_HEALTH] = npc->client->pers.maxHealth = n;
+#endif
 				}
 				continue;
 			}
@@ -3887,10 +4420,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			if (!Q_stricmp(token, "playerTeam")
 				/*&& (NPC != player || (NPC == player && g_allowAlignmentChange->integer))*/)
 			{
+#ifndef SP_GAME
+				char tk[4096] = { 0 }; //rww - hackilicious!
+#endif
 				if (COM_ParseString(&p, &value))
 				{
 					continue;
 				}
+#ifdef SP_GAME
 				npc->client->playerTeam = static_cast<team_t>(GetIDForString(TeamTable, value));
 				continue;
 			}
@@ -3902,6 +4439,10 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					continue;
 				}
 				npc->client->friendlyfaction = static_cast<faction_t>(GetIDForString(FactionTable, value));
+#else
+				Com_sprintf(tk, sizeof tk, "NPC%s", token);
+				npc->client->playerTeam = npc->s.teamowner = (team_t)GetIDForString(TeamTable, tk);
+#endif
 				continue;
 			}
 
@@ -3909,10 +4450,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			if (!Q_stricmp(token, "enemyTeam")
 				/*&& (NPC != player || (NPC == player && g_allowAlignmentChange->integer))*/)
 			{
+#ifndef SP_GAME
+				char tk[4096] = { 0 }; //rww - hackilicious!
+#endif
 				if (COM_ParseString(&p, &value))
 				{
 					continue;
 				}
+#ifdef SP_GAME
 				npc->client->enemyTeam = static_cast<team_t>(GetIDForString(TeamTable, value));
 				continue;
 			}
@@ -3935,6 +4480,10 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				npc->client->animationstyle = static_cast<Animationstyles_t>(GetIDForString(AnimationstylesTable, value));
 				npc->client->parsedAnimationStyle = npc->client->animationstyle; // the model's own style (the player keeps it, G_PlayerAnimationStyleFor)
+#else
+				Com_sprintf(tk, sizeof tk, "NPC%s", token);
+				npc->client->enemyTeam = (npcteam_t)GetIDForString(TeamTable, tk);
+#endif
 				continue;
 			}
 
@@ -3945,7 +4494,20 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				{
 					continue;
 				}
-				npc->client->NPC_class = static_cast<class_t>(GetIDForString(ClassTable, value));
+				npc->client->NPC_class = (class_t)(GetIDForString(ClassTable, value));
+#ifndef SP_GAME
+				if ((int)npc->client->NPC_class < 0)
+				{
+					// a class MP does not know (an SP name, or a model name as SP's nulldriver.npc "class kyle"): no class, not
+					// -1 - that indexes the class tables out of range (2026-12-12)
+					if (developer.integer)
+					{
+						Com_Printf(S_COLOR_YELLOW "NPC %s: unknown class %s, using CLASS_NONE\n", npc_name, value);
+					}
+					npc->client->NPC_class = CLASS_NONE;
+				}
+				npc->s.NPC_class = npc->client->NPC_class;
+#endif
 
 				// No md3's for vehicles.
 				if (npc->client->NPC_class == CLASS_VEHICLE)
@@ -3957,7 +4519,9 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 							S_COLOR_RED
 							"ERROR: Tried to spawn a vehicle NPC (%s) without using NPC_Vehicle or 'NPC spawn vehicle <vehiclename>'!!!  Bad, bad, bad!  Shame on you!\n",
 							npc_name);
+#ifdef SP_GAME
 						COM_EndParseSession();
+#endif
 						return qfalse;
 					}
 					md3_model = qfalse;
@@ -3976,12 +4540,16 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (npc->NPC)
 				{
+#ifdef SP_GAME
 					npc->client->dismemberProbHead = n;
+#endif
+					//	NPC->client->dismemberProbHead = n;
+					//rwwFIXMEFIXME: support for this?
 				}
 				continue;
 			}
@@ -3996,12 +4564,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (npc->NPC)
 				{
+#ifdef SP_GAME
 					npc->client->dismemberProbArms = n;
+#endif
 				}
 				continue;
 			}
@@ -4016,12 +4586,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (npc->NPC)
 				{
+#ifdef SP_GAME
 					npc->client->dismemberProbHands = n;
+#endif
 				}
 				continue;
 			}
@@ -4036,12 +4608,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (npc->NPC)
 				{
+#ifdef SP_GAME
 					npc->client->dismemberProbWaist = n;
+#endif
 				}
 				continue;
 			}
@@ -4056,12 +4630,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				if (n < 0)
 				{
-					gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+					SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 					continue;
 				}
 				if (npc->NPC)
 				{
+#ifdef SP_GAME
 					npc->client->dismemberProbLegs = n;
+#endif
 				}
 				continue;
 			}
@@ -4075,8 +4651,8 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					continue;
 				}
 
-				npc->mins[0] = npc->mins[1] = -n;
-				npc->maxs[0] = npc->maxs[1] = n;
+				npc->SHR_mins[0] = npc->SHR_mins[1] = -n;
+				npc->SHR_maxs[0] = npc->SHR_maxs[1] = n;
 				continue;
 			}
 
@@ -4092,21 +4668,35 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					&& npc->m_pVehicle->m_pVehicleInfo
 					&& npc->m_pVehicle->m_pVehicleInfo->type == VH_FIGHTER)
 				{
+#ifdef SP_GAME
 					//a flying vehicle's origin must be centered in bbox
 					npc->maxs[2] = npc->client->standheight = n / 2.0f;
-					npc->mins[2] = -npc->maxs[2];
-					npc->s.origin[2] += DEFAULT_MINS_2 - npc->mins[2] + 0.125f;
+#else
+					//a flying vehicle's origin must be centered in bbox and it should spawn on the ground
+					//trace_t		tr;
+					//vec3_t		bottom;
+					//float		adjust = 32.0f;
+					npc->r.maxs[2] = npc->client->ps.standheight = n / 2.0f;
+#endif
+					npc->SHR_mins[2] = -npc->SHR_maxs[2];
+					npc->s.origin[2] += DEFAULT_MINS_2 - npc->SHR_mins[2] + 0.125f;
 					VectorCopy(npc->s.origin, npc->client->ps.origin);
-					VectorCopy(npc->s.origin, npc->currentOrigin);
+					VectorCopy(npc->s.origin, npc->SHR_currentOrigin);
 					G_SetOrigin(npc, npc->s.origin);
-					gi.linkentity(npc);
+					SHR_LinkEntity(npc);
 				}
 				else
 				{
-					npc->mins[2] = DEFAULT_MINS_2; //Cannot change
+					npc->SHR_mins[2] = DEFAULT_MINS_2; //Cannot change
+#ifdef SP_GAME
 					npc->maxs[2] = npc->client->standheight = n + DEFAULT_MINS_2;
 				}
 				npc->s.radius = n;
+#else
+					npc->r.maxs[2] = npc->client->ps.standheight = n + DEFAULT_MINS_2;
+				}
+				npc->radius = n;
+#endif
 				continue;
 			}
 
@@ -4117,7 +4707,11 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					continue;
 				}
 
+#ifdef SP_GAME
 				npc->client->crouchheight = n + DEFAULT_MINS_2;
+#else
+				npc->client->ps.crouchheight = n + DEFAULT_MINS_2;
+#endif
 				continue;
 			}
 
@@ -4128,9 +4722,15 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
+#ifndef SP_GAME
+					}
+					if (Q_stricmp("flyswim", value) == 0)
+					{
+						npc->client->ps.eFlags2 |= EF2_FLYING;
+#endif
 					}
 
-					npc->client->moveType = static_cast<movetype_t>(MoveTypeNameToEnum(value));
+					npc->client->moveType = (movetype_t)(MoveTypeNameToEnum(value));
 					continue;
 				}
 
@@ -4144,12 +4744,12 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n <= 0)
 					{
-						gi.Printf("bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf("bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
 					{
-						stats->yawSpeed = static_cast<float>(n);
+						stats->yawSpeed = (float)(n);
 					}
 					continue;
 				}
@@ -4164,7 +4764,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 0)
 					{
-						gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -4184,7 +4784,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 0)
 					{
-						gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -4204,7 +4804,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < 0)
 					{
-						gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
@@ -4270,12 +4870,12 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					if (n < BS_DEFAULT || n >= NUM_BSTATES)
 					{
-						gi.Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
+						SHR_Printf(S_COLOR_YELLOW"WARNING: bad %s in NPC '%s'\n", token, npc_name);
 						continue;
 					}
 					if (npc->NPC)
 					{
-						npc->NPC->defaultBehavior = static_cast<bState_t>(n);
+						npc->NPC->defaultBehavior = (bState_t)(n);
 					}
 					continue;
 				}
@@ -4288,7 +4888,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				{
 					continue;
 				}
-				if (!(npc->svFlags & SVF_NO_BASIC_SOUNDS))
+				if (!(npc->SHR_svFlags & SVF_NO_BASIC_SOUNDS))
 				{
 					//FIXME: store this in some sound field or parse in the soundTable like the animTable...
 					Q_strncpyz(sound, value, sizeof sound);
@@ -4297,7 +4897,10 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					{
 						*patch = 0;
 					}
+#ifdef SP_GAME
 					ci->customBasicSoundDir = G_NewString(sound);
+#endif
+					//	ci->customBasicSoundDir = G_NewString( sound )
 				}
 				continue;
 			}
@@ -4309,7 +4912,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				{
 					continue;
 				}
-				if (!(npc->svFlags & SVF_NO_COMBAT_SOUNDS))
+				if (!(npc->SHR_svFlags & SVF_NO_COMBAT_SOUNDS))
 				{
 					//FIXME: store this in some sound field or parse in the soundTable like the animTable...
 					Q_strncpyz(sound, value, sizeof sound);
@@ -4318,7 +4921,9 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					{
 						*patch = 0;
 					}
+#ifdef SP_GAME
 					ci->customCombatSoundDir = G_NewString(sound);
+#endif
 				}
 				continue;
 			}
@@ -4330,7 +4935,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				{
 					continue;
 				}
-				if (!(npc->svFlags & SVF_NO_EXTRA_SOUNDS))
+				if (!(npc->SHR_svFlags & SVF_NO_EXTRA_SOUNDS))
 				{
 					//FIXME: store this in some sound field or parse in the soundTable like the animTable...
 					Q_strncpyz(sound, value, sizeof sound);
@@ -4339,7 +4944,9 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					{
 						*patch = 0;
 					}
+#ifdef SP_GAME
 					ci->customExtraSoundDir = G_NewString(sound);
+#endif
 				}
 				continue;
 			}
@@ -4351,7 +4958,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				{
 					continue;
 				}
-				if (!(npc->svFlags & SVF_NO_EXTRA_SOUNDS))
+				if (!(npc->SHR_svFlags & SVF_NO_EXTRA_SOUNDS))
 				{
 					//FIXME: store this in some sound field or parse in the soundTable like the animTable...
 					Q_strncpyz(sound, value, sizeof sound);
@@ -4360,7 +4967,30 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					{
 						*patch = 0;
 					}
+#ifdef SP_GAME
 					ci->customJediSoundDir = G_NewString(sound);
+#else
+				}
+				continue;
+			}
+
+			// sndcallout
+			if (!Q_stricmp(token, "sndcallout"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				if (!(npc->r.svFlags & SVF_NO_EXTRA_SOUNDS))
+				{
+					//FIXME: store this in some sound field or parse in the soundTable like the animTable...
+					Q_strncpyz(sound, value, sizeof sound);
+					patch = strstr(sound, "/");
+					if (patch)
+					{
+						*patch = 0;
+					}
+#endif
 				}
 				continue;
 			}
@@ -4369,10 +4999,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			//starting weapon
 			if (!Q_stricmp(token, "weapon"))
 			{
+#ifndef SP_GAME
+				int weap = 0;
+#endif
 				if (COM_ParseString(&p, &value))
 				{
 					continue;
 				}
+#ifdef SP_GAME
 				//FIXME: need to precache the weapon, too?  (in above func)
 				int weap = GetIDForString(WPTable, value);
 				if (weap >= WP_NONE && weap < WP_NUM_WEAPONS)
@@ -4383,6 +5017,34 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					{
 						RegisterItem(FindItemForWeapon(static_cast<weapon_t>(weap))); //precache the weapon
 						npc->client->ps.ammo[weaponData[weap].ammoIndex] = ammoData[weaponData[weap].ammoIndex].max;
+#else
+				if (!Q_stricmp(value, "WP_SCEPTER"))
+				{
+					// SP's Ragnos scepter (2026-12-15, SP -> MP item 6): no MP weapon. EF2_SCEPTER puts it in her left
+					// hand (ai_main.c G_ScepterNPCSetup); her saber stays the weapon in her hand
+					if (npc->NPC)
+					{
+						npc->client->ps.eFlags2 |= EF2_SCEPTER;
+					}
+					continue;
+				}
+				//FIXME: need to precache the weapon, too?  (in above func)
+				weap = GetIDForString(WPTable, value);
+
+				if (weap == WP_STUN_BATON)
+				{
+					//  EEEWWWWW!!!!!
+					weap = WP_BLASTER;
+				}
+				if (weap >= WP_NONE && weap < WP_NUM_OWNABLE_WEAPONS || weap == WP_ATST_MAIN || weap == WP_ATST_SIDE)
+				{
+					// (the AT-ST's own weapons too, 2026-12-12: past the turret, owned in STAT_WEAPONS2 - BG_GiveWeapon)
+					npc->client->ps.weapon = weap;
+					BG_GiveWeapon(npc->client->ps.stats, npc->client->ps.weapon);
+					if (weap > WP_NONE)
+					{
+						npc->client->ps.ammo[weaponData[npc->client->ps.weapon].ammoIndex] = 100; //FIXME: max ammo!
+#endif
 					}
 				}
 				continue;
@@ -4391,8 +5053,13 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			if (!parsing_player)
 			{
 				//alt_fire
+#ifdef SP_GAME
 				if (!Q_stricmp(token, "altFire"))
 				{
+#else
+				if (!Q_stricmp(token, "alt_fire"))
+				{
+#endif
 					if (COM_ParseInt(&p, &n))
 					{
 						SkipRestOfLine(&p);
@@ -4407,8 +5074,13 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					}
 					continue;
 				}
+#ifdef SP_GAME
 				if (!Q_stricmp(token, "alt_fire"))
 				{
+#else
+				if (!Q_stricmp(token, "altFire"))
+				{
+#endif
 					if (COM_ParseInt(&p, &n))
 					{
 						SkipRestOfLine(&p);
@@ -4448,14 +5120,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				if (n)
 				{
 					//set
-					npc->client->ps.forcePowersKnown |= 1 << fp;
+					npc->client->ps.SHR_forcePowersKnown |= 1 << fp;
 				}
 				else
 				{
 					//clear
-					npc->client->ps.forcePowersKnown &= ~(1 << fp);
+					npc->client->ps.SHR_forcePowersKnown &= ~(1 << fp);
 				}
-				npc->client->ps.forcePowerLevel[fp] = n;
+				npc->client->ps.SHR_forcePowerLevel[fp] = n;
 				continue;
 			}
 
@@ -4467,7 +5139,8 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					SkipRestOfLine(&p);
 					continue;
 				}
-				npc->client->ps.forcePowerMax = n;
+				npc->client->ps.SHR_forcePowerMax = n;
+#ifdef SP_GAME
 				continue;
 			}
 
@@ -4479,6 +5152,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					continue;
 				}
 				npc->client->ps.blockPointsMax = n;
+#endif
 				continue;
 			}
 
@@ -4490,7 +5164,14 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					SkipRestOfLine(&p);
 					continue;
 				}
+#ifdef SP_GAME
 				npc->client->ps.forcePowerRegenRate = n;
+#else
+				if (npc->NPC)
+				{
+					npc->NPC->forceRegenRate = n;
+				}
+#endif
 				continue;
 			}
 
@@ -4499,9 +5180,13 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				if (COM_ParseInt(&p, &n))
 				{
 					SkipRestOfLine(&p);
+#ifdef SP_GAME
 					continue;
 				}
 				npc->client->ps.BlockPointRegenRate = n;
+#else
+				}
+#endif
 				continue;
 			}
 
@@ -4513,10 +5198,18 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					SkipRestOfLine(&p);
 					continue;
 				}
+#ifdef SP_GAME
 				npc->client->ps.forcePowerRegenAmount = n;
+#else
+				if (npc->NPC)
+				{
+					npc->NPC->forceRegenAmount = n;
+				}
+#endif
 				continue;
 			}
 
+#ifdef SP_GAME
 			if (!Q_stricmp(token, "BlockPointRegenAmount"))
 			{
 				if (COM_ParseInt(&p, &n))
@@ -4593,17 +5286,28 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				npc->client->charKOTORWeapons = 1;
 				continue;
 			}
+#endif
 
 			//have a sabers.cfg and just name your saber in your NPCs.cfg/ICARUS script
 			//saber name
 			if (!Q_stricmp(token, "saber"))
 			{
+#ifndef SP_GAME
+				char* saber_name = NULL;
+#endif
 				if (COM_ParseString(&p, &value))
 				{
 					continue;
 				}
+
+#ifdef SP_GAME
 				const char* saber_name = G_NewString(value);
-				WP_SaberParseParms(saber_name, &npc->client->ps.saber[0]);
+#else
+				saber_name = (char*)BG_TempAlloc(4096); //G_NewString( value );
+				strcpy(saber_name, value);
+#endif
+				WP_SaberParseParms(saber_name, &npc->client->SHR_saber[0]);
+#ifdef SP_GAME
 				// SJE: a new first saber from this file - a second saber left from the character before goes, unless this file
 				// names its own (a script changing the player from Ahsoka to Dooku: Dooku held her second saber). A new NPC
 				// has none to drop.
@@ -4620,23 +5324,42 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				{
 					npc->client->ps.saberStylesKnown |= npc->client->ps.saber[0].singleBladeStyle;
 				}
+#else
+				force_skin = G_ModelIndex(va("@%s", saber_name));
+				//if it requires a specific style, make sure we know how to use it (as SP, 2026-12-21)
+				npc->client->saberStylesKnown |= npc->client->saber[0].stylesLearned;
+				if (npc->client->saber[0].singleBladeStyle != SS_NONE)
+				{
+					npc->client->saberStylesKnown |= 1 << npc->client->saber[0].singleBladeStyle;
+				}
+
+				BG_TempFree(4096);
+#endif
 				continue;
 			}
 
 			//second saber name
 			if (!Q_stricmp(token, "saber2"))
 			{
+#ifdef SP_GAME
 				parsed_saber2 = true;	// SJE
+#endif
 				if (COM_ParseString(&p, &value))
 				{
 					continue;
 				}
 
-				if (!(npc->client->ps.saber[0].saberFlags & SFL_TWO_HANDED))
+				if (!(npc->client->SHR_saber[0].saberFlags & SFL_TWO_HANDED))
 				{
 					//can't use a second saber if first one is a two-handed saber...?
+#ifdef SP_GAME
 					const char* saber_name = G_NewString(value);
-					WP_SaberParseParms(saber_name, &npc->client->ps.saber[1]);
+#else
+					char* saber_name = BG_TempAlloc(4096); //G_NewString( value );
+					strcpy(saber_name, value);
+#endif
+					WP_SaberParseParms(saber_name, &npc->client->SHR_saber[1]);
+#ifdef SP_GAME
 					if (npc->client->ps.saber[1].stylesLearned)
 					{
 						npc->client->ps.saberStylesKnown |= npc->client->ps.saber[1].stylesLearned;
@@ -4645,9 +5368,11 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					{
 						npc->client->ps.saberStylesKnown |= npc->client->ps.saber[1].singleBladeStyle;
 					}
-					if (npc->client->ps.saber[1].saberFlags & SFL_TWO_HANDED)
+#endif
+					if (npc->client->SHR_saber[1].saberFlags & SFL_TWO_HANDED)
 					{
 						//tsk tsk, can't use a twoHanded saber as second saber
+#ifdef SP_GAME
 						WP_RemoveSaber(npc, 1);
 					}
 					else
@@ -4668,10 +5393,32 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 				if (strlen(token) == 10)
 				{
+#else
+						WP_RemoveSaber(npc->client->saber, 1);
+					}
+					else
+					{
+						npcSaber2 = G_ModelIndex(va("@%s", saber_name));
+						npc->client->saberStylesKnown |= npc->client->saber[1].stylesLearned;
+						if (npc->client->saber[1].singleBladeStyle != SS_NONE)
+						{
+							npc->client->saberStylesKnown |= 1 << npc->client->saber[1].singleBladeStyle;
+						}
+					}
+					BG_TempFree(4096);
+				}
+				continue;
+			}
+
+			// saberColor
+			if (!Q_stricmp(token, "saberColor"))
+			{
+#endif
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
 					}
+#ifdef SP_GAME
 					const saber_colors_t color = TranslateSaberColor(value);
 					for (n = 0; n < MAX_BLADES; n++)
 					{
@@ -4689,10 +5436,28 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 						gi.Printf(S_COLOR_YELLOW"WARNING: bad saberColor '%s' in %s\n", token, npc_name);
 						continue;
 					}
+#else
+				if (npc->client)
+				{
+					saber_colors_t color = TranslateSaberColor(value);
+					for (n = 0; n < MAX_BLADES; n++)
+					{
+						npc->client->saber[0].blade[n].color = color;
+						npc->s.boltToPlayer = npc->s.boltToPlayer & 0x38; //(111000)
+						npc->s.boltToPlayer += color + 1;
+					}
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberColor2"))
+			{
+#endif
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
 					}
+#ifdef SP_GAME
 					if (!forced_rgb_saber_colours[0][index])
 					{
 						npc->client->ps.saber[0].blade[index].color = TranslateSaberColor(value);
@@ -4714,10 +5479,22 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 				if (strlen(token) == 11)
 				{
+#else
+				if (npc->client)
+				{
+					npc->client->saber[0].blade[1].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberColor3"))
+			{
+#endif
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
 					}
+#ifdef SP_GAME
 					const saber_colors_t color = TranslateSaberColor(value);
 					for (n = 0; n < MAX_BLADES; n++)
 					{
@@ -4735,10 +5512,22 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 						gi.Printf(S_COLOR_YELLOW"WARNING: bad saber2Color '%s' in %s\n", token, npc_name);
 						continue;
 					}
+#else
+				if (npc->client)
+				{
+					npc->client->saber[0].blade[2].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberColor4"))
+			{
+#endif
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
 					}
+#ifdef SP_GAME
 					if (!forced_rgb_saber_colours[1][n])
 					{
 						npc->client->ps.saber[1].blade[n].color = TranslateSaberColor(value);
@@ -4761,10 +5550,22 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 				if (strlen(token) == 13)
 				{
+#else
+				if (npc->client)
+				{
+					npc->client->saber[0].blade[3].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberColor5"))
+			{
+#endif
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
 					}
+#ifdef SP_GAME
 					const saber_colors_t color = TranslateSaberColor(value);
 					forced_rgb_saber_colours[0][0] = qtrue;
 					for (n = 0; n < MAX_BLADES; n++)
@@ -4780,10 +5581,22 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 						gi.Printf(S_COLOR_YELLOW"WARNING: bad saberColorRGB '%s' in %s\n", token, npc_name);
 						continue;
 					}
+#else
+				if (npc->client)
+				{
+					npc->client->saber[0].blade[4].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberColor6"))
+			{
+#endif
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
 					}
+#ifdef SP_GAME
 					forced_rgb_saber_colours[0][index] = qtrue;
 					npc->client->ps.saber[0].blade[index].color = TranslateSaberColor(value);
 				}
@@ -4803,15 +5616,58 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 
 				if (strlen(token) == 14)
 				{
+#else
+				if (npc->client)
+				{
+					npc->client->saber[0].blade[5].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberColor7"))
+			{
+#endif
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
 					}
+#ifdef SP_GAME
 					forced_rgb_saber_colours[1][0] = qtrue;
+#else
+				if (npc->client)
+				{
+					npc->client->saber[0].blade[6].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberColor8"))
+			{
+					if (COM_ParseString(&p, &value))
+					{
+						continue;
+					}
+				if (npc->client)
+				{
+					npc->client->saber[0].blade[7].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Color"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				if (npc->client)
+				{
+#endif
 					const saber_colors_t color = TranslateSaberColor(value);
 					for (n = 0; n < MAX_BLADES; n++)
 					{
-						npc->client->ps.saber[1].blade[n].color = color;
+						npc->client->SHR_saber[1].blade[n].color = color;
+#ifdef SP_GAME
 					}
 				}
 				else if (strlen(token) == 15)
@@ -4822,10 +5678,22 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 						gi.Printf(S_COLOR_YELLOW"WARNING: bad saber2ColorRGB '%s' in %s\n", token, npc_name);
 						continue;
 					}
+#else
+						npc->s.boltToPlayer = npc->s.boltToPlayer & 0x7; //(000111)
+						npc->s.boltToPlayer += ((color + 1) << 3);
+					}
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Color2"))
+			{
+#endif
 					if (COM_ParseString(&p, &value))
 					{
 						continue;
 					}
+#ifdef SP_GAME
 					forced_rgb_saber_colours[1][n] = qtrue;
 					npc->client->ps.saber[1].blade[n].color = TranslateSaberColor(value);
 				}
@@ -4857,6 +5725,96 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					gi.Printf(S_COLOR_YELLOW"WARNING: bad saberLength '%s' in %s\n", token, npc_name);
 					continue;
 				}
+#else
+				if (npc->client)
+				{
+					npc->client->saber[1].blade[1].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Color3"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				if (npc->client)
+				{
+					npc->client->saber[1].blade[2].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Color4"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				if (npc->client)
+				{
+					npc->client->saber[1].blade[3].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Color5"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				if (npc->client)
+				{
+					npc->client->saber[1].blade[4].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Color6"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				if (npc->client)
+				{
+					npc->client->saber[1].blade[5].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Color7"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				if (npc->client)
+				{
+					npc->client->saber[1].blade[6].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Color8"))
+			{
+				if (COM_ParseString(&p, &value))
+				{
+					continue;
+				}
+				if (npc->client)
+				{
+					npc->client->saber[1].blade[7].color = TranslateSaberColor(value);
+				}
+				continue;
+			}
+
+			//saber length
+			if (!Q_stricmp(token, "saberLength"))
+			{
+#endif
 
 				if (COM_ParseFloat(&p, &f))
 				{
@@ -4869,6 +5827,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					f = 4.0f;
 				}
 
+#ifdef SP_GAME
 				if (n == -1) //do them all
 				{
 					for (n = 0; n < MAX_BLADES; n++)
@@ -4878,11 +5837,16 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				else //just one
 				{
-					npc->client->ps.saber[0].blade[n].lengthMax = f;
+#else
+				for (n = 0; n < MAX_BLADES; n++)
+				{
+#endif
+					npc->client->SHR_saber[0].blade[n].lengthMax = f;
 				}
 				continue;
 			}
 
+#ifdef SP_GAME
 			if (!Q_stricmpn(token, "saber2Length", 12))
 			{
 				if (strlen(token) == 12)
@@ -4903,6 +5867,10 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					gi.Printf(S_COLOR_YELLOW"WARNING: bad saber2Length '%s' in %s\n", token, npc_name);
 					continue;
 				}
+#else
+			if (!Q_stricmp(token, "saberLength2"))
+			{
+#endif
 
 				if (COM_ParseFloat(&p, &f))
 				{
@@ -4915,6 +5883,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					f = 4.0f;
 				}
 
+#ifdef SP_GAME
 				if (n == -1) //do them all
 				{
 					for (n = 0; n < MAX_BLADES; n++)
@@ -4950,6 +5919,239 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					gi.Printf(S_COLOR_YELLOW"WARNING: bad saberRadius '%s' in %s\n", token, npc_name);
 					continue;
 				}
+#else
+				npc->client->saber[0].blade[1].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberLength3"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[0].blade[2].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberLength4"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[0].blade[3].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberLength5"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[0].blade[4].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberLength6"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[0].blade[5].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberLength7"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[0].blade[6].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberLength8"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[0].blade[7].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Length"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[1].blade[0].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Length2"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[1].blade[1].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Length3"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[1].blade[2].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Length4"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[1].blade[3].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Length5"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[1].blade[4].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Length6"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[1].blade[5].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Length7"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[1].blade[6].lengthMax = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Length8"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 4.0f)
+				{
+					f = 4.0f;
+				}
+				npc->client->saber[1].blade[7].lengthMax = f;
+				continue;
+			}
+
+			//saber radius
+			if (!Q_stricmp(token, "saberRadius"))
+			{
+#endif
 
 				if (COM_ParseFloat(&p, &f))
 				{
@@ -4962,6 +6164,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					f = 0.25f;
 				}
 
+#ifdef SP_GAME
 				if (n == -1)
 				{
 					//NOTE: this fills in the rest of the blades with the same length by default
@@ -4972,11 +6175,16 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 				}
 				else
 				{
-					npc->client->ps.saber[0].blade[n].radius = f;
+#else
+				for (n = 0; n < MAX_BLADES; n++)
+				{
+#endif
+					npc->client->SHR_saber[0].blade[n].radius = f;
 				}
 				continue;
 			}
 
+#ifdef SP_GAME
 			if (!Q_stricmpn(token, "saber2Radius", 12))
 			{
 				if (strlen(token) == 12)
@@ -4997,6 +6205,10 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					gi.Printf(S_COLOR_YELLOW"WARNING: bad saber2Radius '%s' in %s\n", token, npc_name);
 					continue;
 				}
+#else
+			if (!Q_stricmp(token, "saberRadius2"))
+			{
+#endif
 
 				if (COM_ParseFloat(&p, &f))
 				{
@@ -5009,18 +6221,248 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					f = 0.25f;
 				}
 
+#ifdef SP_GAME
 				if (n == -1)
 				{
+#else
+				npc->client->saber[0].blade[1].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberRadius3"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[0].blade[2].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberRadius4"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[0].blade[3].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberRadius5"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[0].blade[4].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberRadius6"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[0].blade[5].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberRadius7"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[0].blade[6].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saberRadius8"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[0].blade[7].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Radius"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+#endif
 					//NOTE: this fills in the rest of the blades with the same length by default
 					for (n = 0; n < MAX_BLADES; n++)
 					{
-						npc->client->ps.saber[1].blade[n].radius = f;
+						npc->client->SHR_saber[1].blade[n].radius = f;
 					}
+#ifdef SP_GAME
 				}
 				else
 				{
 					npc->client->ps.saber[1].blade[n].radius = f;
 				}
+#else
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Radius2"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[1].blade[1].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Radius3"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[1].blade[2].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Radius4"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[1].blade[3].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Radius5"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[1].blade[4].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Radius6"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[1].blade[5].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Radius7"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[1].blade[6].radius = f;
+				continue;
+			}
+
+			if (!Q_stricmp(token, "saber2Radius8"))
+			{
+				if (COM_ParseFloat(&p, &f))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				//cap
+				if (f < 0.25f)
+				{
+					f = 0.25f;
+				}
+				npc->client->saber[1].blade[7].radius = f;
+#endif
 				continue;
 			}
 
@@ -5036,6 +6478,7 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					SkipRestOfLine(&p);
 					continue;
 				}
+#ifdef SP_GAME
 				//cap
 				if (n > SS_BLASTER) // SS_BLASTER
 				{
@@ -5055,20 +6498,66 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 					//clear
 					npc->client->ps.saberStylesKnown &= ~(1 << n);
 				}
-				npc->client->ps.saberAnimLevel = n;
+#else
+				//cap, as SP (2026-12-21: 6 and 7, the dual and the staff style, were cut down to 5)
+				if (n < SS_FAST)
+				{
+					n = SS_FAST;
+				}
+				else if (n > SS_BLASTER)
+				{
+					n = SS_BLASTER;
+				}
+				// each line adds a style he knows, the last one is the one he starts in (NPC_spawn.c npc_start_saber_style,
+				// AI_Jedi.c Jedi_AdjustSaberAnimLevel)
+				npc->client->saberStylesKnown |= 1 << n;
+#endif
+				npc->client->ps.SHR_saberAnimLevel = n;
+#ifdef SP_GAME
 				if (parsing_player)
 				{
 					cg.saberAnimLevelPending = n;
 				}
+#else
+				continue;
+			}
+
+			// (2026-12-16) beskar armour, a pistol in each hand, force powers only: as SP (NPC_spawn.c
+			// NPC_SetMiscDefaultData uses them). SP sets them for any value after the key.
+			if (!Q_stricmp(token, "beskar") || !Q_stricmp(token, "dualPistols") || !Q_stricmp(token, "forceUser"))
+			{
+				const int flag = !Q_stricmp(token, "beskar") ? NPCAI2_BESKAR
+					: !Q_stricmp(token, "dualPistols") ? NPCAI2_DUAL_PISTOLS : NPCAI2_FORCE_USER;
+				if (COM_ParseInt(&p, &n))
+				{
+					SkipRestOfLine(&p);
+					continue;
+				}
+				if (npc->NPC)
+				{
+					npc->NPC->aiFlags2 |= flag;
+				}
+				continue;
+			}
+
+			// Keys of systems only SP has (factions, gun bash, KOTOR weapons ...): SP's .npc files, which a
+			// mission reads, carry them on most types. MP has nothing to set for them.
+			if (!Q_stricmp(token, "friendlyfaction") || !Q_stricmp(token, "enemyfaction")
+				|| !Q_stricmp(token, "gunBash") || !Q_stricmp(token, "kotorWeapons") || !Q_stricmp(token, "noKnockback")
+				|| !Q_stricmp(token, "blockPointsMax") || !Q_stricmp(token, "blockPointRegenAmount"))
+			{
+				SkipRestOfLine(&p);
+#endif
 				continue;
 			}
 
 			if (!parsing_player)
 			{
-				gi.Printf("WARNING: unknown keyword '%s' while parsing '%s'\n", token, npc_name);
+				SHR_Printf("WARNING: unknown keyword '%s' while parsing '%s'\n", token, npc_name);
 			}
 			SkipRestOfLine(&p);
 		}
+#ifdef SP_GAME
 #ifdef _WIN32
 #pragma endregion
 #endif
@@ -5083,8 +6572,34 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 	if (!md3_model)
 	{
 		npc->weaponModel[0] = -1;
+#else
+	}
+
+	/*
+	Ghoul2 Insert Start
+	*/
+	if (!md3_model)
+	{
+		qboolean setTypeBack = qfalse;
+
+		// (2026-12-20, Jace) Jedi Outcast's maps: Kyle in a scripted scene is the player's stand-in (NPC_Kyle and the
+		// spawners of "kyle" / "kylejk2": fake_kyle, cinematic12_kyle, cockpit_kyle ... 45 on its maps). He takes the look
+		// of the player who leads the game - in a SOLO game, the only one that shows the scenes, the one who started it -
+		// as Jedi Academy's stand-in does (NPC_type "player", just below). With no player there yet he stays Kyle.
+		// (Jace 2026-12-20) Only with the menus' "Story Gear" off (g_missionStoryGearAuto 0). With it on, the maps go as
+		// SP's story, and so does Kyle: the model of his NPC file ("kyle" / "kylejk2").
+		// (Jace 2026-12-22) With it on in a SOLO game the player is Kyle himself (g_client.c G_PlayerModelString): every
+		// stand-in, "kyle" and "kylejk2", has the player's look then, so the two are always the same.
+		if (G_OutcastKyleType(npc_name) && (!g_missionStoryGearAuto.integer || level.missionKyleState > 0)
+			&& G_Find(NULL, FOFS(script_targetname), "player"))
+		{
+			Q_strncpyz(player_model, "player", sizeof player_model);
+			customSkin[0] = 0;
+		}
+#endif
 		if (Q_stricmp("player", player_model) == 0)
 		{
+#ifdef SP_GAME
 			// a force projection and a scene's figure for the player are the player exactly as he looks now (he may have
 			// changed character in game, the cvars only hold the one chosen for a new game); otherwise set the model
 			// from the console cvars
@@ -5104,7 +6619,87 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 			if (npc->client->NPC_class == CLASS_VEHICLE)
 			{
 				const int i_veh_index = BG_VehicleGetIndex(npc->NPC_type);
+#else
+			//set up the playerModel to be the playerModel of the entity with the player script_targetname
+			// (a Force Projection copy: its caster, w_force.c)
+			extern gentity_t* g_projectionCaster;
+			gentity_t* player = g_projectionCaster ? g_projectionCaster : G_Find(NULL, FOFS(script_targetname), "player");
+			char* s = NULL;
+
+			if (!player)
+			{
+				//no players have spawned in yet.  As such, wing it by using jan
+				int scan = 0, rgb[3] = { 0 };
+				char* s2 = NULL;
+				Q_strncpyz(player_model, g_spmodel.string, sizeof player_model);
+				s2 = va("%s", g_spmodelrgb.string);
+				scan = sscanf(s2, "%i %i %i", &rgb[0], &rgb[1], &rgb[2]);
+				*s2 = '\0';
+				if (scan != 3)
+				{
+					rgb[0] = 255;
+					rgb[1] = 255;
+					rgb[2] = 255;
+				}
+				if (rgb[0] + rgb[1] + rgb[2] < 100) // too dark
+					rgb[0] = rgb[1] = rgb[2] = 255;
+				npc->client->ps.customRGBA[0] = rgb[0];
+				npc->client->ps.customRGBA[1] = rgb[1];
+				npc->client->ps.customRGBA[2] = rgb[2];
+			}
+			else
+			{
+				char userinfo[MAX_INFO_STRING] = { 0 };
+				trap->GetUserinfo(player->s.number, userinfo, sizeof userinfo);
+				Q_strncpyz(player_model, G_PlayerModelString(player->s.number, userinfo), sizeof player_model);
+				//copy over the customRGB data
+				npc->client->ps.customRGBA[0] = player->client->ps.customRGBA[0];
+				npc->client->ps.customRGBA[1] = player->client->ps.customRGBA[1];
+				npc->client->ps.customRGBA[2] = player->client->ps.customRGBA[2];
+			}
+
+			//parse custom skin if there is one.
+			s = Q_strrchr(player_model, '/');
+			if (s)
+			{
+				//model has custom skin
+				s++;
+				strcpy(customSkin, s);
+				s--;
+				*s = '\0';
+			}
+		}
+
+		if (force_skin == 0)
+		{
+			//use "kyle" for a default then
+			force_skin = G_ModelIndex("@Kyle");
+			WP_SaberParseParms(DEFAULT_SABER, &npc->client->saber[0]);
+		}
+
+		// (2026-12-16) with the colours its NPC file (or its saber file) gave the blades, as SP draws them
+		if (npc->client->saber[0].model[0])
+		{
+			force_skin = NPC_SaberConfigIndex(npc, 0);
+		}
+		if (npcSaber2 && npc->client->saber[1].model[0])
+		{
+			npcSaber2 = NPC_SaberConfigIndex(npc, 1);
+		}
+		npc->s.npcSaber1 = force_skin;
+		if (npc->client->NPC_class != CLASS_VEHICLE) // (a vehicle: its skin, SP_NPC_Vehicle)
+		{
+			npc->s.npcSaber2 = npcSaber2;
+		}
+
+		// the NPC's animation style (its animationstyle line, else its model's; DEFAULT with Classic)
+		npc->client->pers.animStyle = npc->client->ps.animStyle = G_NPCAnimStyle(player_model, npcAnimStyle);
+
+		if (!customSkin[0])
+		{
+#endif
 				strcpy(customSkin, "default"); // Ignore any custom skin that may have come from the NPC File
+#ifdef SP_GAME
 				Q_strncpyz(player_model, g_vehicleInfo[i_veh_index].model, sizeof player_model);
 				if (g_vehicleInfo[i_veh_index].skin && g_vehicleInfo[i_veh_index].skin[0])
 				{
@@ -5164,11 +6759,46 @@ qboolean NPC_ParseParms(const char* npc_name, gentity_t* npc)
 		//Spawning in after initial precache, our models are precached, we just need to set our clientInfo
 		CG_RegisterClientModels(npc->s.number);
 		CG_RegisterNPCCustomSounds(ci);
+#else
+		}
+
+		if (npc->client && npc->client->NPC_class == CLASS_VEHICLE)
+		{
+			//vehicles want their names fed in as models
+			//we put the $ in front to indicate a name and not a model
+			strcpy(player_model, va("$%s", npc_name));
+		}
+		if (npc->client)
+		{
+			Q_strncpyz(npc->client->modelname, player_model, sizeof npc->client->modelname);	// G_SaberBlasterKyleModel
+		}
+		SetupGameGhoul2Model(npc, player_model, customSkin);
+
+		if (!npc->NPC_type)
+		{
+			//just do this for now so NPC_Precache can see the name.
+			npc->NPC_type = (char*)npc_name;
+			setTypeBack = qtrue;
+		}
+
+		NPC_Precache(npc); //this will just soundindex some values for sounds on the client,
+
+		if (setTypeBack)
+		{
+			//don't want this being set if we aren't ready yet.
+			npc->NPC_type = NULL;
+		}
+	}
+	else
+	{
+		npc->s.modelIndex = G_ModelIndex(va("models/players/%s/lower.md3", player_model));
+#endif
 	}
 
 	return qtrue;
 }
 
+#ifdef SP_GAME
 void NPC_LoadParms(void)
 {
 	int npc_ext_fn_len = 0;
@@ -5240,3 +6870,370 @@ void NPC_LoadParms(void)
 		}
 	}
 }
+#else
+#define NPC_MP_FOLDER "ext_data/MD_MP_NPC"
+#define NPC_SP_FOLDERS "ext_data/npcs"
+char npcParseBuffer[MAX_NPC_DATA_SIZE];
+
+/*
+-------------------------
+SP's NPC definitions in MP (2026-11-18; all of them in a mission since 2026-12-09, DH: "as in SP")
+
+MP's NPCs come from NPC_MP_FOLDER. Its values are made for MP's fights: SJE's stormtroopers have 10 health (SP's 60),
+Alora 10 (SP 300), the Galak mech 100 (SP 1000), its "mouse" is a Reborn with a red saber, imperials and probes have
+other guns and voices. A mission is played as SP plays it, so in a mission (g_missionSPNPCs 1; 2: in any game;
+0: never) SP's folder is read into a buffer of its own and an NPC type is looked for there first. Outside missions
+nothing changes: MP's folder only, and a type it does not have (an SP cutscene actor, MD's _jk2 troopers) is looked
+for in SP's folder when one is spawned, and added (NPC_AddMissingParms).
+-------------------------
+*/
+static char npcSPParms[MAX_NPC_DATA_SIZE]; // SP's NPC definitions, read in a mission only
+static int npcSPParmsLen;
+
+// qtrue: this game takes its NPCs as SP defines them
+qboolean NPC_UseSPParms(void)
+{
+	return g_missionSPNPCs.integer > 0 && (g_missionSPNPCs.integer >= 2 || level.gametype == GT_SINGLE_PLAYER);
+}
+
+// one folder's .npc files added to dest[totallen], up to room bytes (must_fit: an error if one doesn't fit, as
+// before; else it is left out); returns the new length
+static int NPC_LoadParmsFolder(char* dest, const char* folder, int totallen, const int room, const qboolean must_fit)
+{
+	// static: too big for the stack, and BG_Alloc is never freed: asked for on every call, this ran the pool dry
+	static char npcExtensionListBuf[16384];
+	int npcExtFNLen = 0;
+	char* marker = dest + totallen;
+	char* holdChar = npcExtensionListBuf;
+	const int fileCnt = trap->FS_GetFileList(folder, ".npc", npcExtensionListBuf, sizeof npcExtensionListBuf);
+	int i = 0;
+
+	*marker = 0;
+	for (i = 0; i < fileCnt; i++, holdChar += npcExtFNLen + 1)
+	{
+		fileHandle_t f = 0;
+		int len = 0;
+
+		npcExtFNLen = strlen(holdChar);
+
+		len = trap->FS_Open(va("%s/%s", folder, holdChar), &f, FS_READ);
+		if (len == -1 || !f)
+		{
+			Com_Printf("NPC_LoadParms: error reading file %s\n", holdChar);
+			continue;
+		}
+
+		// Check space
+		if (totallen + len + 1 >= room || len >= MAX_NPC_DATA_SIZE)
+		{
+			trap->FS_Close(f);
+			if (must_fit)
+			{
+				trap->Error(ERR_DROP,
+					"NPC_LoadParms: ran out of space before reading %s\n(you must make the .npc files smaller)",
+					holdChar);
+			}
+			Com_Printf(S_COLOR_YELLOW "NPC_LoadParms: no room for %s/%s, left out\n", folder, holdChar);
+			continue;
+		}
+
+		// Read file
+		trap->FS_Read(npcParseBuffer, len, f);
+		npcParseBuffer[len] = 0;
+		trap->FS_Close(f);
+
+		// Compress
+		len = COM_Compress(npcParseBuffer);
+
+		// Append to dest
+		strcat(marker, npcParseBuffer);
+		strcat(marker, "\n");
+		len++;
+
+		totallen += len;
+		marker = dest + totallen;
+	}
+	return totallen;
+}
+
+static int npcParmsLen; // NPCParms' length
+static char npcMissing[64][MAX_QPATH]; // types not found in NPC_SP_FOLDERS either
+static int npcNumMissing;
+
+// Load NPC extension files from NPC_MP_FOLDER into NPCParms, and in a mission SP's into npcSPParms.
+void NPC_LoadParms(void)
+{
+	NPCParms[0] = 0;
+	npcSPParms[0] = 0;
+	npcSPParmsLen = 0;
+	npcNumMissing = 0;
+	if (NPC_UseSPParms())
+	{
+		npcSPParmsLen = NPC_LoadParmsFolder(npcSPParms, NPC_SP_FOLDERS, 0, MAX_NPC_DATA_SIZE, qfalse);
+		Com_Printf("NPC_LoadParms: NPCs as SP defines them (%s, %d bytes; g_missionSPNPCs)\n", NPC_SP_FOLDERS,
+			npcSPParmsLen);
+	}
+	npcParmsLen = NPC_LoadParmsFolder(NPCParms, NPC_MP_FOLDER, 0, MAX_NPC_DATA_SIZE, qtrue);
+}
+
+// the block of an NPC type in a buffer of .npc text: points behind its name, at the "{" (NULL: not in there)
+static const char* NPC_FindParms(const char* buffer, const char* npc_name)
+{
+	const char* p = buffer;
+
+	COM_BeginParseSession("NPC_FindParms");
+	while (p)
+	{
+		const char* token = COM_ParseExt(&p, qtrue);
+
+		if (token[0] == 0)
+		{
+			return NULL;
+		}
+		if (!Q_stricmp(token, npc_name))
+		{
+			return p;
+		}
+		SkipBracedSection(&p, 0);
+	}
+	return NULL;
+}
+
+// where an NPC type is defined: in a mission SP's definition first, then MP's own, then (a type MP does not have)
+// SP's file, added to NPCParms. The caller begins its own parse session after this.
+static const char* NPC_ParmsFor(const char* npc_name)
+{
+	const char* p = NULL;
+
+	// (2026-12-20) Not the Force Projection copies: MP's own code makes them (w_force.c SJE_SpawnProjection) from MP's
+	// own definition, a Jedi with a saber. SP's file has the same three names (ext_data/npcs/projection.npc) for SP's
+	// code, which arms its copy itself and gives no weapon line. Taken in a mission since the SP definitions came first
+	// (2026-12-09), the copy stood there with no weapon and never fought.
+	if (npcSPParmsLen > 0 && Q_stricmpn(npc_name, "projection_", 11))
+	{
+		p = NPC_FindParms(npcSPParms, npc_name);
+	}
+	if (!p)
+	{
+		p = NPC_FindParms(NPCParms, npc_name);
+	}
+	if (!p && NPC_AddMissingParms(npc_name))
+	{
+		p = NPC_FindParms(NPCParms, npc_name);
+	}
+	return p;
+}
+
+// The force power levels an NPC type's definition gives (its FP_ lines, read as NPC_ParseParms reads them: capped to
+// 0..5) put in levels[]; a power it has no line for is left as it is. Returns how many FP_ lines it has (0: none, or
+// no such NPC type). Missions: a player's force powers are his character's (G_MissionCharacterForce).
+int NPC_ForceLevelsOf(const char* npc_name, int levels[NUM_FORCE_POWERS])
+{
+	const char* p = npc_name && npc_name[0] ? NPC_ParmsFor(npc_name) : NULL;
+	int count = 0;
+
+	COM_BeginParseSession("NPC_ForceLevelsOf");
+	if (!p || BG_ParseLiteral(&p, "{"))
+	{
+		return 0;
+	}
+	while (1)
+	{
+		const char* token = COM_ParseExt(&p, qtrue);
+		int n = 0;
+
+		if (!token[0] || !Q_stricmp(token, "}"))
+		{
+			break;
+		}
+		const int fp = GetIDForString(FPTable, token);
+		if (fp < FP_FIRST || fp >= NUM_FORCE_POWERS || COM_ParseInt(&p, &n))
+		{
+			SkipRestOfLine(&p); // another key and its value(s)
+			continue;
+		}
+		levels[fp] = n > 5 ? 5 : n < 0 ? 0 : n;
+		count++;
+	}
+	return count;
+}
+
+// The look of an NPC type as a player's model string, "folder" or "folder/skin" (its definition's playerModel and
+// customSkin); qfalse: no such NPC type, or it wears the player's own model (2026-12-22, G_PlayerModelString)
+qboolean NPC_LookOf(const char* npc_name, char* model, const int modelSize)
+{
+	const char* p = npc_name && npc_name[0] ? NPC_ParmsFor(npc_name) : NULL;
+	char folder[MAX_QPATH] = { 0 };
+	char skin[MAX_QPATH] = { 0 };
+
+	COM_BeginParseSession("NPC_LookOf");
+	if (!p || BG_ParseLiteral(&p, "{"))
+	{
+		return qfalse;
+	}
+	while (1)
+	{
+		const char* token = COM_ParseExt(&p, qtrue);
+		const char* value = NULL;
+
+		if (!token[0] || !Q_stricmp(token, "}"))
+		{
+			break;
+		}
+		char* which = !Q_stricmp(token, "playerModel") ? folder : !Q_stricmp(token, "customSkin") ? skin : NULL;
+		if (!which || COM_ParseString(&p, &value))
+		{
+			SkipRestOfLine(&p); // another key and its value(s)
+			continue;
+		}
+		Q_strncpyz(which, value, MAX_QPATH);
+	}
+	if (!folder[0] || !Q_stricmp(folder, "player"))
+	{
+		return qfalse;
+	}
+	Com_sprintf(model, modelSize, skin[0] ? "%s/%s" : "%s", folder, skin);
+	return qtrue;
+}
+
+// The side of an NPC type: its definition's playerTeam and enemyTeam, each left as it is if there is no such line.
+// Missions: the players are on the side of the character a script makes them (g_ICARUScb.c SET_PLAYERMODEL, 2026-12-21).
+void NPC_TeamsOf(const char* npc_name, int* team, int* enemy)
+{
+	const char* p = npc_name && npc_name[0] ? NPC_ParmsFor(npc_name) : NULL;
+
+	COM_BeginParseSession("NPC_TeamsOf");
+	if (!p || BG_ParseLiteral(&p, "{"))
+	{
+		return;
+	}
+	while (1)
+	{
+		const char* token = COM_ParseExt(&p, qtrue);
+		const char* value = NULL;
+
+		if (!token[0] || !Q_stricmp(token, "}"))
+		{
+			break;
+		}
+		int* which = !Q_stricmp(token, "playerTeam") ? team : !Q_stricmp(token, "enemyTeam") ? enemy : NULL;
+		if (!which || COM_ParseString(&p, &value))
+		{
+			SkipRestOfLine(&p); // another key and its value(s)
+			continue;
+		}
+		const int named = G_NPCTeamForName(value);
+		if (named >= 0)
+		{
+			*which = named;
+		}
+	}
+}
+
+// an NPC type NPCParms doesn't have, looked for in SP's NPC folders and added to NPCParms; qtrue: it's there now
+qboolean NPC_AddMissingParms(const char* npc_name)
+{
+	static const char* folders[] = { NPC_SP_FOLDERS };
+	static char npcMissingListBuf[16384];
+	int i = 0, k = 0;
+
+	if (!npc_name || !npc_name[0] || !Q_stricmp(npc_name, "random"))
+	{
+		return qfalse;
+	}
+	for (i = 0; i < npcNumMissing; i++)
+	{
+		if (!Q_stricmp(npcMissing[i], npc_name))
+		{
+			return qfalse; // looked for already
+		}
+	}
+
+	for (k = 0; k < (int)ARRAY_LEN(folders); k++)
+	{
+		int npcExtFNLen = 0;
+		char* holdChar = npcMissingListBuf;
+		const int fileCnt = trap->FS_GetFileList(folders[k], ".npc", npcMissingListBuf, sizeof npcMissingListBuf);
+
+		for (i = 0; i < fileCnt; i++, holdChar += npcExtFNLen + 1)
+		{
+			fileHandle_t f = 0;
+			const int len = trap->FS_Open(va("%s/%s", folders[k], holdChar), &f, FS_READ);
+			const char* p = NULL;
+
+			npcExtFNLen = strlen(holdChar);
+			if (!f)
+			{
+				continue;
+			}
+			if (len <= 0 || len >= MAX_NPC_DATA_SIZE)
+			{
+				trap->FS_Close(f);
+				continue;
+			}
+			trap->FS_Read(npcParseBuffer, len, f);
+			npcParseBuffer[len] = 0;
+			trap->FS_Close(f);
+			COM_Compress(npcParseBuffer);
+
+			p = npcParseBuffer;
+			COM_BeginParseSession("NPC_AddMissingParms");
+			while (p)
+			{
+				const char* token = COM_ParseExt(&p, qtrue);
+				const char* block = NULL;
+
+				if (!token[0])
+				{
+					break;
+				}
+				if (Q_stricmp(token, npc_name))
+				{
+					SkipBracedSection(&p, 0);
+					continue;
+				}
+				// found it: "name { ... }" added to NPCParms
+				block = p;
+				SkipBracedSection(&p, 0);
+				if (p && p > block)
+				{
+					const int name_len = strlen(npc_name);
+					const int block_len = p - block;
+
+					if (npcParmsLen + name_len + block_len + 3 >= MAX_NPC_DATA_SIZE)
+					{
+						Com_Printf(S_COLOR_YELLOW "NPC_AddMissingParms: no room for NPC '%s'\n", npc_name);
+						return qfalse;
+					}
+					NPCParms[npcParmsLen++] = '\n';
+					memcpy(NPCParms + npcParmsLen, npc_name, name_len);
+					npcParmsLen += name_len;
+					memcpy(NPCParms + npcParmsLen, block, block_len);
+					npcParmsLen += block_len;
+					NPCParms[npcParmsLen++] = '\n';
+					NPCParms[npcParmsLen] = 0;
+					Com_Printf("NPC '%s' isn't in %s: using %s/%s\n", npc_name, NPC_MP_FOLDER, folders[k], holdChar);
+					return qtrue;
+				}
+				break;
+			}
+		}
+	}
+
+	if (npcNumMissing < (int)ARRAY_LEN(npcMissing))
+	{
+		Q_strncpyz(npcMissing[npcNumMissing++], npc_name, sizeof npcMissing[0]);
+	}
+	return qfalse;
+}
+extern void NPC_Rancor_Precache(void);
+extern void NPC_MutantRancor_Precache(void);
+extern void NPC_MutantRancor_Precache(void);
+extern void RT_Precache(void);
+extern void SandCreature_Precache(void);
+extern void npc_tavion_scepter_precache(void);
+extern void npc_tavion_sith_sword_precache(void);
+extern void NPC_Tusken_Precache(void);
+extern void NPC_Saboteur_Precache(void);
+extern void npc_cultist_destroyer_precache(void);
+#endif

@@ -1,5 +1,7 @@
 FILM DUELS (experimental), 25 Dec 2026, eleventh version: weight in every move, whole exchanges out of the films
 
+Install: 2 Install Film Duels.bat     (for Update 9 of 25 December)
+Remove:  4 Remove Film Duels.bat
 Start:   3 Play Film Duels.bat     (the normal game stays as it is: g_filmCombat is 0 there)
 
 HOW A DUEL STARTS

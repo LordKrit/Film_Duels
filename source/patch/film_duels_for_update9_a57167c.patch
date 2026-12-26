@@ -1,194 +1,16 @@
-diff --git a/code/cgame/cg_players.cpp b/code/cgame/cg_players.cpp
-index f85ef8a8fdd49f9bad6cdc0c9d20966fd4311ed1..d98481334574a32eeaff5aae19cab0530539c952 100644
---- a/code/cgame/cg_players.cpp
-+++ b/code/cgame/cg_players.cpp
-@@ -52,6 +52,7 @@ constexpr auto CG_SWINGSPEED = 0.3f;
- #include <rd-common/mdx_format.h>
- #include <surfaceflags.h>
- #include "FxUtil.h"
-+#include "../game/md_filmduel.h"
- #include <rd-common/tr_types.h>
- #include <statindex.h>
- 
-@@ -2204,6 +2205,60 @@ static void CG_G2EyeAngles(const centity_t* cent)
- 	}
- }
- 
-+/*
-+-------------------------
-+CG_FilmDuelHead
-+
-+In a film duel the clips turn the head to the other man. What is left (blends, another model's neck, a slope)
-+is taken from the posed model itself: the angle between where the head tag faces and the other man's eyes,
-+measured every frame and worked off within narrow limits. In a full turn the head is left to the clip.
-+-------------------------
-+*/
-+static void CG_FilmDuelHead(const centity_t* cent)
-+{
-+	static float turn[MAX_GENTITIES][2];
-+	static int last[MAX_GENTITIES];
-+	const gentity_t* gent = cent->gent;
-+	const gentity_t* foe = MD_FilmDuel_Opponent(gent);
-+	if (!gent->client || gent->headBolt == -1 || !foe || !foe->client)
-+	{
-+		return;
-+	}
-+	const int n = gent->s.number, dt = cg.time - last[n];
-+	float* t = turn[n];
-+	if (dt < 0 || dt > 250)
-+	{
-+		t[0] = t[1] = 0.0f;                                                  // the duel has just begun
-+	}
-+	else if (dt > 0)
-+	{
-+		const renderInfo_t& ri = gent->client->renderInfo;
-+		vec3_t dir, ang;
-+		VectorSubtract(foe->client->renderInfo.eyePoint, ri.eyePoint, dir);
-+		float want[2] = { 0.0f, 0.0f };
-+		if (VectorLengthSquared(dir) > 64.0f)
-+		{
-+			vectoangles(dir, ang);
-+			const float pitch = AngleNormalize180(ang[PITCH] - ri.eyeAngles[PITCH]), yaw = AngleNormalize180(ang[YAW] - ri.eyeAngles[YAW]);
-+			if (fabsf(yaw) < 55.0f && fabsf(pitch) < 45.0f)
-+			{
-+				// what it already turns is in the measured angle
-+				// Palpatine's skull makes him look over the other man's head: chin down, eyes from under the brows
-+				const char* name = gent->playerModel >= 0 && gent->playerModel < gent->ghoul2.size() ? gent->ghoul2[gent->playerModel].mFileName : "";
-+				const float chin = Q_stristr(name, "palpatine") || Q_stristr(name, "sidious") ? 5.0f : 0.0f;
-+				want[0] = Com_Clamp(-15.0f, 15.0f, t[0] + pitch + chin);
-+				want[1] = Com_Clamp(-22.0f, 22.0f, t[1] + yaw);
-+			}
-+		}
-+		const float k = 1.0f - expf(-dt / 110.0f);
-+		t[0] += (want[0] - t[0]) * k;
-+		t[1] += (want[1] - t[1]) * k;
-+	}
-+	last[n] = cg.time;
-+	const vec3_t angles = { t[0], t[1], 0.0f };
-+	BG_G2SetBoneAngles(cent, gent->craniumBone, angles, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z, cgs.model_draw);
-+}
-+
- /*
- =================
- CG_AddHeadBob
-@@ -3770,6 +3825,7 @@ static void CG_G2PlayerAngles(centity_t* cent, vec3_t legs[], vec3_t angles)
- 	if (cent->gent
- 		&& (cent->gent->flags & FL_NO_ANGLES
- 			|| cent->gent->client && cent->gent->client->ps.stasisJediTime > cg.time
-+			|| MD_FilmDuel_Active(cent->gent) // a film duel is a full-body clip, nothing may bend it
- 			|| MD_TauntHoldForward(cent))) // Modern mode: full-body taunts face where the character looks
- 	{
- 		//flatten out all bone angles we might have been overriding
-@@ -3778,6 +3834,10 @@ static void CG_G2PlayerAngles(centity_t* cent, vec3_t legs[], vec3_t angles)
- 
- 		BG_G2SetBoneAngles(cent, cent->gent->craniumBone, vec3_origin, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y,
- 			NEGATIVE_Z, cgs.model_draw);
-+		if (MD_FilmDuel_Active(cent->gent))
-+		{
-+			CG_FilmDuelHead(cent);                                               // only the head: he keeps his eyes on the other man
-+		}
- 		BG_G2SetBoneAngles(cent, cent->gent->cervicalBone, vec3_origin, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y,
- 			NEGATIVE_Z, cgs.model_draw);
- 		BG_G2SetBoneAngles(cent, cent->gent->thoracicBone, vec3_origin, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y,
 diff --git a/code/game/CMakeLists.txt b/code/game/CMakeLists.txt
-index cc731bed532c85b5e3ad733260bee9dbe046f939..a04badd11e47ebd808a3dd90d37775b9538fe0e4 100644
+index 58733340e45f7b08371af3d521edefc5f0bb0841..3f908d354b8343b6686c2f71a33e32d6d5098518 100644
 --- a/code/game/CMakeLists.txt
 +++ b/code/game/CMakeLists.txt
 @@ -82,6 +82,8 @@ set(SPGameGameFiles
- 	"${SPDir}/game/g_turret.cpp"
- 	"${SPDir}/game/g_usable.cpp"
- 	"${SPDir}/game/g_utils.cpp"
+ 	"${SharedDir}/game/md_brushcrates.h"
+ 	"${SharedDir}/game/md_closedmodel.cpp"
+ 	"${SharedDir}/game/md_closedmodel.h"
 +	"${SPDir}/game/md_filmduel.cpp"
 +	"${SPDir}/game/md_filmduel.h"
- 	"${SPDir}/game/md_modern.cpp"
- 	"${SPDir}/game/md_modern.h"
- 	"${SPDir}/game/g_weapon.cpp"
-diff --git a/code/game/NPC_stats.cpp b/code/game/NPC_stats.cpp
-index 1d055da106eb7bbe8c745090de8f80e446b619e3..52b141c05b53d7ffc742dc2455a0204c7a8e2514 100644
---- a/code/game/NPC_stats.cpp
-+++ b/code/game/NPC_stats.cpp
-@@ -48,6 +48,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
- #include <string.h>
- #include "../qcommon/md_animsets.h"
- #include "qcommon/md_animstyle_sets.h"
-+#include "md_filmduel.h"
- #include <map>
- #include <string>
- 
-@@ -1647,6 +1648,10 @@ int G_StyledAnimFileIndex(const int file_index, const int style)
- 		{
- 			continue;
- 		}
-+		if (MD_FilmDuel_IsStrikeAnim(v) && !MD_FilmDuel_UseStrikes())
-+		{
-+			continue; // the cuts from the film only with g_filmCombat
-+		}
- 		const int base = g_styleVariantBase[v];
- 		g_styleSharedFrames[v] = set.animations[v].firstFrame == set.animations[base].firstFrame
- 			&& set.animations[v].glaIndex == set.animations[base].glaIndex ? 1 : 0;
-diff --git a/code/game/g_active.cpp b/code/game/g_active.cpp
-index bc606ab76c39219a9e71468a9dcc7791323bfefe..10e52dae126818c5a16e58f49867ccf0416f09ed 100644
---- a/code/game/g_active.cpp
-+++ b/code/game/g_active.cpp
-@@ -43,6 +43,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
- #include "surfaceflags.h"
- #include "teams.h"
- #include "weapons.h"
-+#include "md_filmduel.h"
- #include <qcommon/q_shared.h>
- #include <rd-common/mdx_format.h>
- #include <qcommon/q_color.h>
-@@ -13141,6 +13142,10 @@ void ClientThink(const int clientNum, usercmd_t* ucmd)
- 		return;
- 	}
- 	G_SyncAnimStyleSet(ent); // g_ActivateAnimationStyle 1: the Master set copy of this client's animation style
-+	if (MD_FilmDuel_ClientThink(ent, ucmd))
-+	{
-+		return; // in a film duel (md_filmduel.cpp): it moves him
-+	}
- 	const SJEModeScope sje_mode_scope(ent); // cutscene / scripted event: g_SerenityJediEngineMode 0
- 
- 	// the radial weapon wheel (cgame, cg_main.cpp) has the player's attack buttons while it is open (they pick / toggle
-diff --git a/code/game/g_main.cpp b/code/game/g_main.cpp
-index fcba33b0217e91208f1ffabdacf34d28460a5751..5b9cf276384c19bc934a9671ac1e03f7f271dcd9 100644
---- a/code/game/g_main.cpp
-+++ b/code/game/g_main.cpp
-@@ -41,6 +41,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
- 
- #include "qcommon/ojk_saved_game_helper.h"
- #include "qcommon/md_animsets.h"
-+#include "md_filmduel.h"
- #include <rd-common/mdx_format.h>
- 
- extern void WP_SaberLoadParms();
-@@ -4236,6 +4237,7 @@ void G_RunFrame(const int level_time)
- 	level.framenum++;
- 	level.previousTime = level.time;
- 	level.time = level_time;
-+	MD_FilmDuel_Frame(); // choreographed saber exchanges (g_filmCombat, md_filmduel.cpp)
- 	G_Pazaak_RunFrame(); // a Pazaak match starts once the player sits
- 	g_entities[0].nearAllies = ENTITYNUM_NONE;
- 
-diff --git a/code/game/g_svcmds.cpp b/code/game/g_svcmds.cpp
-index fd5782581ddc3f94b34838c1098a9938f7872c70..ef19ae8630ecd0f3a7888b527ce6a26b18f0eba5 100644
---- a/code/game/g_svcmds.cpp
-+++ b/code/game/g_svcmds.cpp
-@@ -27,6 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
- #include "g_local.h"
- #include "wp_saber.h"
- #include "g_functions.h"
-+#include "md_filmduel.h"
- #include <qcommon/q_math.h>
- 
- extern void G_NextTestAxes();
-@@ -1389,6 +1390,7 @@ static svcmd_t svcmds[] = {
- 	{ "entitylist", Svcmd_EntityList_f, CMD_NONE },
- 	{ "fightertest", Svcmd_FighterTest_f, CMD_CHEAT },
- 	{ "game_memory", Svcmd_GameMem_f, CMD_NONE },
-+	{ "filmduel", Svcmd_FilmDuel_f, CMD_NONE },
- 
- 	{ "nav", Svcmd_Nav_f, CMD_CHEAT },
- 	{ "npc", Svcmd_NPC_f, CMD_CHEAT },
+ 	"${SharedDir}/game/g_ragphys.c"
+ 	"${SharedDir}/game/md_ragbody.h"
+ 	"${SharedDir}/game/G_Timer.c"
 diff --git a/code/game/md_filmduel.cpp b/code/game/md_filmduel.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..209c17e474907af119143bc4c89800a9ef334d97
@@ -4813,19 +4635,117 @@ index 0000000000000000000000000000000000000000..8ce13ed3f03123ed3bde46255d6dd2e3
 +bool MD_FilmDuel_UseStrikes();                                 // film cuts in the _MACE and _PAL animation sets
 +bool MD_FilmDuel_IsStrikeAnim(int anim);
 +void Svcmd_FilmDuel_f();
+diff --git a/shared/cgame/cg_players.c b/shared/cgame/cg_players.c
+index fe245f113b1f6093a8eee86ca0f733c2054bc7f8..791cb7da9cd8cbde12c61ebdbfce1610c12925d1 100644
+--- a/shared/cgame/cg_players.c
++++ b/shared/cgame/cg_players.c
+@@ -51,6 +51,9 @@ constexpr auto CG_SWINGSPEED = 0.3f;
+ #include <cstdlib>
+ #include <teams.h>
+ #include <weapons.h>
++#ifdef SP_GAME
++#include "md_filmduel.h"
++#endif
+ #include <rd-common/mdx_format.h>
+ #include <surfaceflags.h>
+ #include "cgame/FxUtil.h"
+@@ -6442,6 +6445,62 @@ static qboolean CG_CheckLookTarget(centity_t* cent, vec3_t look_angles, float* l
+ }
+ #endif
+ 
++#ifdef SP_GAME
++/*
++-------------------------
++CG_FilmDuelHead
++
++In a film duel the clips turn the head to the other man. What is left (blends, another model's neck, a slope)
++is taken from the posed model itself: the angle between where the head tag faces and the other man's eyes,
++measured every frame and worked off within narrow limits. In a full turn the head is left to the clip.
++-------------------------
++*/
++static void CG_FilmDuelHead(const centity_t* cent)
++{
++	static float turn[MAX_GENTITIES][2];
++	static int last[MAX_GENTITIES];
++	const gentity_t* gent = cent->gent;
++	const gentity_t* foe = MD_FilmDuel_Opponent(gent);
++	if (!gent->client || gent->headBolt == -1 || !foe || !foe->client)
++	{
++		return;
++	}
++	const int n = gent->s.number, dt = cg.time - last[n];
++	float* t = turn[n];
++	if (dt < 0 || dt > 250)
++	{
++		t[0] = t[1] = 0.0f;                                                  // the duel has just begun
++	}
++	else if (dt > 0)
++	{
++		const renderInfo_t& ri = gent->client->renderInfo;
++		vec3_t dir, ang;
++		VectorSubtract(foe->client->renderInfo.eyePoint, ri.eyePoint, dir);
++		float want[2] = { 0.0f, 0.0f };
++		if (VectorLengthSquared(dir) > 64.0f)
++		{
++			vectoangles(dir, ang);
++			const float pitch = AngleNormalize180(ang[PITCH] - ri.eyeAngles[PITCH]), yaw = AngleNormalize180(ang[YAW] - ri.eyeAngles[YAW]);
++			if (fabsf(yaw) < 55.0f && fabsf(pitch) < 45.0f)
++			{
++				// what it already turns is in the measured angle
++				// Palpatine's skull makes him look over the other man's head: chin down, eyes from under the brows
++				const char* name = gent->playerModel >= 0 && gent->playerModel < gent->ghoul2.size() ? gent->ghoul2[gent->playerModel].mFileName : "";
++				const float chin = Q_stristr(name, "palpatine") || Q_stristr(name, "sidious") ? 5.0f : 0.0f;
++				want[0] = Com_Clamp(-15.0f, 15.0f, t[0] + pitch + chin);
++				want[1] = Com_Clamp(-22.0f, 22.0f, t[1] + yaw);
++			}
++		}
++		const float k = 1.0f - expf(-dt / 110.0f);
++		t[0] += (want[0] - t[0]) * k;
++		t[1] += (want[1] - t[1]) * k;
++	}
++	last[n] = cg.time;
++	const vec3_t angles = { t[0], t[1], 0.0f };
++	BG_G2SetBoneAngles(cent, gent->craniumBone, angles, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y, NEGATIVE_Z, cgs.model_draw);
++}
++#endif
++
+ /*
+ =================
+ CG_AddHeadBob
+@@ -10242,7 +10301,8 @@ static void CG_G2PlayerAngles(centity_t* cent, vec3_t legs[], vec3_t angles)
+ 	}
+ 	if (cent->gent
+ 		&& (cent->gent->flags & FL_NO_ANGLES
+-			|| cent->gent->client && cent->gent->client->ps.stasisJediTime > cg.time))
++			|| cent->gent->client && cent->gent->client->ps.stasisJediTime > cg.time
++			|| MD_FilmDuel_Active(cent->gent))) // a film duel is a full-body clip, nothing may bend it
+ 	{
+ 		//flatten out all bone angles we might have been overriding
+ 		cent->lerpAngles[PITCH] = cent->lerpAngles[ROLL] = 0;
+@@ -10250,6 +10310,10 @@ static void CG_G2PlayerAngles(centity_t* cent, vec3_t legs[], vec3_t angles)
+ 
+ 		BG_G2SetBoneAngles(cent, cent->gent->craniumBone, vec3_origin, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y,
+ 			NEGATIVE_Z, cgs.model_draw);
++		if (MD_FilmDuel_Active(cent->gent))
++		{
++			CG_FilmDuelHead(cent);                                               // only the head: he keeps his eyes on the other man
++		}
+ 		BG_G2SetBoneAngles(cent, cent->gent->cervicalBone, vec3_origin, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y,
+ 			NEGATIVE_Z, cgs.model_draw);
+ 		BG_G2SetBoneAngles(cent, cent->gent->thoracicBone, vec3_origin, BONE_ANGLES_POSTMULT, POSITIVE_X, NEGATIVE_Y,
 diff --git a/shared/game/NPC.c b/shared/game/NPC.c
-index 4582189534caced34a392eab65456ee1811d50df..4c561db802783f39dc79d7716e5edee04777c600 100644
+index ffd29483ca06920224fcc501cb6469792cc9073c..68c4871b74b9079784dea7ca793c27101672e1c8 100644
 --- a/shared/game/NPC.c
 +++ b/shared/game/NPC.c
-@@ -4859,6 +4859,7 @@ static int NPC_ThinkLodDelay(const gentity_t* npc)
- extern int AITime;
- #endif//	AI_TIMERS
+@@ -3782,6 +3782,7 @@ static int NPC_ThinkLodDelay(const gentity_t* npc)
+ }
+ 
  extern qboolean G_NPCDownThink(gentity_t* npc); // g_combat.cpp (2026-12-17)
 +extern bool MD_FilmDuel_Active(const gentity_t* ent); // md_filmduel.cpp
  
  void NPC_Think(gentity_t* ent) //, int msec )
  {
-@@ -4882,6 +4883,14 @@ void NPC_Think(gentity_t* ent) //, int msec )
+@@ -3805,6 +3806,14 @@ void NPC_Think(gentity_t* ent) //, int msec )
  
  	G_CheckFeared(ent);
  
@@ -4840,6 +4760,31 @@ index 4582189534caced34a392eab65456ee1811d50df..4c561db802783f39dc79d7716e5edee0
  	// (2026-12-17) a mission NPC that is down lies there until the player revives it (g_combat.cpp G_NPCDownThink)
  	if (G_NPCDownThink(ent))
  	{
+diff --git a/shared/game/NPC_stats.c b/shared/game/NPC_stats.c
+index c2f01967d36086f7e82d5421b59103201a236245..5d911b046546f800ffcbcc56a659df9b8905b595 100644
+--- a/shared/game/NPC_stats.c
++++ b/shared/game/NPC_stats.c
+@@ -51,6 +51,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
+ #include <string.h>
+ #include "qcommon/md_animsets.h"
+ #include "qcommon/md_animstyle_sets.h"
++#ifdef SP_GAME
++#include "md_filmduel.h"
++#endif
+ #include <map>
+ #include <string>
+ 
+@@ -1806,6 +1809,10 @@ int G_StyledAnimFileIndex(const int file_index, const int style)
+ 		{
+ 			continue;
+ 		}
++		if (MD_FilmDuel_IsStrikeAnim(v) && !MD_FilmDuel_UseStrikes())
++		{
++			continue; // the cuts from the film only with g_filmCombat
++		}
+ 		const int base = g_styleVariantBase[v];
+ 		g_styleSharedFrames[v] = set.animations[v].firstFrame == set.animations[base].firstFrame
+ 			&& set.animations[v].glaIndex == set.animations[base].glaIndex ? 1 : 0;
 diff --git a/shared/game/anims_variants.h b/shared/game/anims_variants.h
 index e43db7d0fd2db891c26b265a627cf217ecaf79b5..a42bfcd6f5be734582fa7822065629a604928d29 100644
 --- a/shared/game/anims_variants.h
@@ -4905,3 +4850,74 @@ index e43db7d0fd2db891c26b265a627cf217ecaf79b5..a42bfcd6f5be734582fa7822065629a6
 +ANIM_VARIANT(BOTH_MAULSTAFF_TWO)
 +ANIM_VARIANT(BOTH_MAULBROKEN_ONE)
 +ANIM_VARIANT(BOTH_MAULBROKEN_TWO)
+diff --git a/shared/game/g_active.c b/shared/game/g_active.c
+index fa211e27c973826cb2e6f8c4a5bca25689c324d8..76e85ef1976e8e7170b0d2154fb5630b977f5f8c 100644
+--- a/shared/game/g_active.c
++++ b/shared/game/g_active.c
+@@ -43,6 +43,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
+ #include "game/g_public.h"
+ #include "game/g_shared.h"
+ #include "game/statindex.h"
++#ifdef SP_GAME
++#include "md_filmduel.h"
++#endif
+ #include "game/surfaceflags.h"
+ #include "game/teams.h"
+ #include "game/weapons.h"
+@@ -19146,6 +19149,10 @@ void ClientThink(const int clientNum, usercmd_t* ucmd)
+ 		return;
+ 	}
+ 	G_SyncAnimStyleSet(ent); // g_ActivateAnimationStyle 1: the Master set copy of this client's animation style
++	if (MD_FilmDuel_ClientThink(ent, ucmd))
++	{
++		return; // in a film duel (md_filmduel.cpp): it moves him
++	}
+ 	const SJEModeScope sje_mode_scope(ent); // cutscene / scripted event: g_SerenityJediEngineMode 0
+ 
+ 	// the radial weapon wheel (cgame, cg_main.cpp) has the player's attack buttons while it is open (they pick / toggle
+diff --git a/shared/game/g_main.c b/shared/game/g_main.c
+index 70f4ede2570011a5b2466190418386dd861e98ee..a200f0e462bec61fb339e443bfb0fb3291b0e346 100644
+--- a/shared/game/g_main.c
++++ b/shared/game/g_main.c
+@@ -24,6 +24,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
+ #include "game/shr_names.h"
+ 
+ #include "game/g_local.h"
++#ifdef SP_GAME
++#include "md_filmduel.h"
++#endif
+ #include "game/g_things.h"
+ #include "game/md_physics.h"
+ #ifdef SP_GAME
+@@ -8849,6 +8852,9 @@ void G_RunFrame(const int level_time)
+ 	level.framenum++;
+ 	level.previousTime = level.time;
+ 	level.time = level_time;
++#ifdef SP_GAME
++	MD_FilmDuel_Frame(); // choreographed saber exchanges (g_filmCombat, md_filmduel.cpp)
++#endif
+ 	G_Pazaak_RunFrame(); // a Pazaak match starts once the player sits
+ #ifdef SP_GAME
+ 	g_entities[0].nearAllies = ENTITYNUM_NONE;
+diff --git a/shared/game/g_svcmds.c b/shared/game/g_svcmds.c
+index 85a865d1c7fc47cb0f19d01d9e5e62e20b98bb1c..c4bff62e8f4273cc4a9b6549141779c0096e9dcd 100644
+--- a/shared/game/g_svcmds.c
++++ b/shared/game/g_svcmds.c
+@@ -28,6 +28,9 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
+ #include "game/Q3_Interface.h"
+ 
+ #include "game/g_local.h"
++#ifdef SP_GAME
++#include "md_filmduel.h"
++#endif
+ #include "game/wp_saber.h"
+ #include "game/g_functions.h"
+ #include <qcommon/q_math.h>
+@@ -2712,6 +2715,7 @@ static svcmd_t svcmds[] = {
+ 	{ "entitylist", Svcmd_EntityList_f, CMD_NONE },
+ 	{ "fightertest", Svcmd_FighterTest_f, CMD_CHEAT },
+ 	{ "game_memory", Svcmd_GameMem_f, CMD_NONE },
++	{ "filmduel", Svcmd_FilmDuel_f, CMD_NONE },
+ 
+ 	{ "nav", Svcmd_Nav_f, CMD_CHEAT },
+ 	{ "npc", Svcmd_NPC_f, CMD_CHEAT },

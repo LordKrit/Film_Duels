@@ -24,31 +24,33 @@ Films: [`videos/Weight and film exchanges.mp4`](videos/Weight%20and%20film%20exc
 Keys, settings and console commands: [`install/READ ME.txt`](install/READ%20ME.txt). How it works inside: [`docs/HOW_IT_WORKS.md`](docs/HOW_IT_WORKS.md).
 
 ## Install
+For **Update 9 of 25 December** (upstream [`a57167c`](https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master/commit/a57167c)).
+
 The clips pack `zzz_zz_zz_zz_zz_film_duels.pk3` (362,469,043 bytes) lies in `install/clips_pack` in four pieces, because GitHub takes no files over 100 MB. The installer puts them together. By hand: run `install/Put the clips pack together.bat`, or on Linux `cat zzz*.pk3.* > zzz_zz_zz_zz_zz_film_duels.pk3`.
 SHA-256: `124f105e586d5a249024f77d7c7ea0a572d1ce9ef726869ffa790e0ac738dc83`
 
-**With the MD9-update-dec23 source tree** (the one this was made with): close the game, run `install/2 Install Film Duels.bat`. The two folders at its top have to fit your PC. It builds the game module with Visual Studio, keeps your old files in `GameData\backup-before-film-duels`, and installs. Start with `3 Play Film Duels.bat`, go back with `4 Remove Film Duels.bat`.
+**With the installer** (Windows, Visual Studio 2022 with C++):
+1. Get the Movie Duels source and put the patch into it: `git apply source/patch/film_duels_for_update9_a57167c.patch`. Skip this if your source already has Film Duels.
+2. Configure it once with CMake. The installer expects a folder with `src` (the source) and `build` in it.
+3. Set the two folders at the top of `install/2 Install Film Duels.bat`, close the game and run it. It builds the game module, keeps your old one in `GameData\backup-before-film-duels-dec25`, and installs.
+4. Start with `3 Play Film Duels.bat`. `4 Remove Film Duels.bat` takes the clips out again.
 
-**With the build of 25 December** (upstream `a57167c`, where most game files moved to `shared/`): `source/code/game/md_filmduel.cpp` and `.h` fit as they are; the small hooks in the other files have to be put into their new places. The patches and the installer here are for the older layout and must not be run over that build.
+**By hand:** patch the source, build `MovieDuels-gamex86_64`, put it into GameData in place of the old one, put the clips pack into `GameData\MD`, and start the game with `+set helpusobi 1 +set g_filmCombat 1`.
 
-**With the public Movie Duels source** (Update 9, commit [`1f49843`](https://github.com/Jacesolaris/MovieDuels-SJE-SP-MP-master/commit/1f49843)):
-1. `git apply source/patch/film_duels_for_update9_1f49843.patch`
-2. Build `MovieDuels-gamex86_64` and put it into GameData in place of the old one.
-3. Put the clips pack into `GameData\MD`.
-4. Start the game with `+set helpusobi 1 +set g_filmCombat 1`.
-
-Every file this patch touches was compiled against `1f49843` (with GCC). The finished module for that version was not built or played.
+The patched module for `a57167c` was built completely with GCC (which needs one unrelated line of `bg_pmove.c` changed; Visual Studio does not). The same combat code builds with Visual Studio in the author's own Update 9 build.
 
 The clips pack holds complete animation files (`_humanoid`, `pal_f9`, `plag_face9`, `animation.cfg`) and replaces those of the game while it is installed. Other packs that change them have no effect meanwhile.
 
-[RendMD](https://github.com/LordKrit/RendMD) is recommended for the look, not needed for the combat. The DLL in `install` is the build this version was made with.
+[RendMD](https://github.com/LordKrit/RendMD) is recommended for the look, not needed for the combat. `Film Duels.bat` uses RendMD9 if it is in the game folder.
+
+For the older source `1f49843` there is still `source/patch/older_film_duels_for_update9_1f49843.patch`.
 
 ## Folders
 | folder | content |
 |---|---|
-| `install` | installer, clips pack in four pieces, player's guide, game code as zip, RendMD DLL |
-| `source/code`, `source/shared` | the ten changed game files, complete, as in the MD9-update-dec23 tree (`cg_players.cpp` also holds the Face9 eyes and needs that tree's `cg_face.cpp`; for the public source use the patch). The combat is in `code/game/md_filmduel.cpp` |
-| `source/patch` | the same as patches |
+| `install` | installer, clips pack in four pieces, player's guide, the combat code as zip |
+| `source/code`, `source/shared` | the ten changed game files, complete, for `a57167c`. The combat is in `code/game/md_filmduel.cpp` |
+| `source/patch` | the same as a patch |
 | `tools` | how the animation is made and tested, see [`tools/README.md`](tools/README.md) |
 | `videos` | films of the versions |
 | `docs` | how it works |
