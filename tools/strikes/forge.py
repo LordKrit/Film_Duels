@@ -1,6 +1,6 @@
 # new strikes: from any touch to any other, for the man who strikes and the man who answers. 60 samples a second.
-import sys,json;from canon import *;from scipy.ndimage import gaussian_filter1d as gf
-cz=np.load('canon.npz');NAMES=[str(n) for n in cz['names']];CP={k:cz[k] for k in KEYS};LEN={'4':9,'1':9,'2':9,'3':10,'5':9,'6':10,'7':10,'8':11}
+import sys,json,os;from canon import *;from scipy.ndimage import gaussian_filter1d as gf
+cz=dict(np.load('canon.npz'));cz['FT']=cz['FT'].copy();cz['FT'][:,0,0,0]+=.14;cz['FT'][:,1,0,0]-=.10;NAMES=[str(n) for n in cz['names']];CP={k:cz[k] for k in KEYS};LEN={'4':9,'1':9,'2':9,'3':10,'5':9,'6':10,'7':10,'8':11}
 LEADA={n:1 for n in '12345678'};LEADD=dict(LEADA)     # right foot in front, always
 Rz=lambda t:np.array([[np.cos(t),-np.sin(t),0],[np.sin(t),np.cos(t),0],[0,0,1.]])
 cq={k:np.array(v) for k,v in joints({k:jnp.array(CP[k]) for k in KEYS}).items()}
@@ -26,7 +26,7 @@ for i,n in enumerate(NAMES):
 LAT=lambda n:{'1':-1,'2':-1,'3':-1,'6':-1,'4':1,'5':1,'7':1,'8':0}[n]
 Ry=lambda a:Q.from_euler('y',np.radians(a)).as_matrix();Rx=lambda a:Q.from_euler('x',np.radians(a)).as_matrix()
 for i,n in enumerate(NAMES):
-    lo=n in'367';cq['Rc'][i,0]=Ry(9 if lo else 6)@Rx(-5*LAT(n))@Rz(np.radians(9*LAT(n)))@cq['Rc'][i,0];cq['Rc'][i,1]=Ry(-4 if lo else 7)@Rx(7*LAT(n))@Rz(np.radians(-6*LAT(n)))@cq['Rc'][i,1]
+    lo=n in'367';cq['Rc'][i,0]=Ry(20 if lo else 17)@Rx(-5*LAT(n))@Rz(np.radians(9*LAT(n)))@cq['Rc'][i,0];cq['Rc'][i,1]=Ry(-4 if lo else 7)@Rx(7*LAT(n))@Rz(np.radians(-6*LAT(n)))@cq['Rc'][i,1]
 # eighth version: the blade goes right behind him, hands and chest from the guide's pose table (p. 97-98, frame -3), two hands
 WU={'1':((.20,.17,.18),(-.88,.42,.22),40),'2':((.21,.18,.12),(-.90,.42,.12),40),'3':((.18,.12,.27),(-.86,.34,.40),30),'6':((.18,.22,.00),(-.88,.46,.10),48),
     '4':((.02,-.31,.17),(-.92,-.24,.28),-48),'5':((.02,-.33,.07),(-.93,-.32,.14),-50),'7':((.06,-.28,.22),(-.86,-.28,.42),-42),'8':((.08,-.06,.41),(-.93,-.05,.34),-14)}
@@ -195,13 +195,14 @@ def twirl(kind,y):
     else:                      # Sidious: a circle upwards beside him, blade drawn back low
         p=ss(.08,.62);a=np.radians(60+360*p);c=np.sin(np.pi*p)**.7;u=nzn(np.array([np.cos(a),-.34*c,np.sin(a)]));g=np.array([.38,-.27*c,-.28-.03*np.sin(a)*c]);yaw=-26*c
     e=ss(.80,1.);u=nzn(u*(1-e)+u1*e);g=g*(1-e)+g1*e;return g,u,yaw
-STEPS=[]
-import aggr
+STEPS=[];FEND=[]
+import aggr,films
 # room for the arms (guide p. 64-78): the bodies stand further back, the hands stay where the blades meet. metres: how far the body goes back, how far the hands go out
 def room(K,role):
     if K in('Q1','Q2','P1','P2'):return .03,.03
     if K=='q' or K=='Zq':return (.14,.14) if role==0 else (.05,.05)
     if K in('h','R'):return (.12,(.12 if K=='h' else .10)) if role==0 else ((.01,.0) if K=='h' else (.05,.13))      # nothing stops him, and the other one is still where he was
+    if K in('s','k','kh','p'):return (.07,.07) if role==0 else (.11,.11)       # the stunt men stand 1.0-1.2 m apart, arms bent 64-73 degrees
     if K in('s','h','d','k','kh','p','b0','b1') or K in'uli':return .14,(.14 if not(K in'uli' and role==1) else .05)
     if K in'jw':return .14,(.14 if role==0 else .02)
     if K in('G','C','A'):return .11,.06
@@ -214,7 +215,7 @@ def room(K,role):
     return .11,.04
 def build(P,turn=None,adv=.27,start=(0.,0.,0.)):
     """targets on a time line of 60 samples a second"""
-    T=2*sum(x[-1] for x in P)+1;tg={k:np.zeros((T,2)+s) for k,s in(('g',(3,)),('u',(3,)),('Rp',(3,3)),('Rc',(3,3)),('root',(3,)),('ft',(2,3)),('to',(2,)))};w={k:np.zeros((T,2)) for k in('g','u','Rp','Rc','root')};two=np.ones((T,2));tg['lh']=np.zeros((T,2,3));w['lh']=np.zeros((T,2));fdir=np.zeros((T,2,3));DG=np.zeros((T,2));DR=np.zeros((T,2));lim=np.full((T,2),.76);top=np.full((T,2),.90);hipl=np.full((T,2),.74)
+    T=2*sum(x[-1] for x in P)+1;tg={k:np.zeros((T,2)+s) for k,s in(('g',(3,)),('u',(3,)),('Rp',(3,3)),('Rc',(3,3)),('root',(3,)),('ft',(2,3)),('to',(2,)))};w={k:np.zeros((T,2)) for k in('g','u','Rp','Rc','root')};two=np.ones((T,2));tg['lh']=np.zeros((T,2,3));w['lh']=np.zeros((T,2));tg['d']=np.zeros((T,2,8,3));w['d']=np.zeros((T,2));fdir=np.zeros((T,2,3));DG=np.zeros((T,2));DR=np.zeros((T,2));lim=np.full((T,2),.76);top=np.full((T,2),.90);hipl=np.full((T,2),.74)
     m=np.array(start[:2]);th=start[2];att=0;t=0;con=[];beats=[];rng=np.random.default_rng(5);foot=[None,None];FZ=[[0.,0.],[0.,0.]];reb=[];keys=[];prev=None;leadn=None
     def world(v,p_role,rot):return v@Rz(rot).T
     for k,x in enumerate(P):
@@ -234,12 +235,19 @@ def build(P,turn=None,adv=.27,start=(0.,0.,0.)):
             r_=who if K[0] not in'HE' else 0;sg=1 if r_==1 else -1;m=m+{'K1':.54,'K2':.56,'K3':.56,'K4':.46,'N1':.36,'N2':.34}.get(K,0)*sg*np.array([np.cos(th),np.sin(th)])
         if K=='G' and k and P[k-1][0]=='Y':m=m+aggr.S[P[k-1][2]]['end']*(1 if P[k-1][1]==0 else -1)*np.array([np.cos(th),np.sin(th)])
         if K in'GX' and P[k-1][0]=='T':m=m+1.10*(1 if P[k-1][1]==1 else -1)*np.array([np.cos(th),np.sin(th)])
+        film=None
+        if K=='Y' and 'film' in aggr.S[x[2]]:
+            if x[3]==0:
+                fp_=films.piece(x[2]);FQ=films.sample(fp_,who);FQ['root']=FQ['p_root'].copy();FQ['root'][...,2]+=.035;FQ['J']=FQ['J'].copy();FQ['J'][...,2]+=.035;td=films.nzn(FQ['J'][:,:,12:14,:2]-FQ['J'][:,:,10:12,:2]);FQ['to']=np.degrees(np.unwrap(np.arctan2(td[...,1],td[...,0]),axis=0));fm_=(m.copy(),th)
+            film=FQ;kf=fp_['marks'][x[3]];kp=fp_['marks'][x[3]-1] if x[3] else 0;m=fm_[0].copy();th=fm_[1];ro_=lambda r:0 if r==who else 1
         rot=th;M=np.array([m[0],m[1],0])
         fz=(0.,0.)
         for role in(0,1):
             p=att if role==0 else 1-att;fz=(0.,0.);lh=None
             if K in('G','C','A'):
                 side=role;g=GPg[side];u=GP['u'][side];Rp=gq['Rp'][side];Rc=gq['Rc'][side];rt=GP['root'][side];F=GF[side];TT=GT[side];tw=1.
+            elif K=='Y' and film:
+                g=film['g'][kf,ro_(role)]-film['sm'][kf,ro_(role)];u=film['u'][kf,ro_(role)];Rp=film['Rp'][kf,ro_(role)];Rc=film['Rc'][kf,ro_(role)];rt=film['root'][kf,ro_(role)];F=film['J'][kf,ro_(role),10:12,:2];tw=film['two'][kf,ro_(role)];lh=None;TT=film['to'][kf,ro_(role)];fz=(0.,0.)
             elif K=='Y':
                 sp=aggr.S[x[2]]['ph'][x[3]][1 if role==who else 2];g,u,Rp,Rc,rt,F,TT,tw,lh,fz=script(role,sp)
                 if sp['at'][2]<.6:hipl[max(0,t):t1+1,p]=.15
@@ -330,19 +338,19 @@ def build(P,turn=None,adv=.27,start=(0.,0.,0.)):
                         low=line in'3567';Rc=Q.from_rotvec(np.array([0,-.62 if low else .60,0])+np.array([-.30*lat,0,0]))*Q.from_matrix(Rz(lat*np.radians(58))@gq['Rc'][1]);Rc=Rc.as_matrix();Rp=Rz(lat*np.radians(30))@gq['Rp'][1];g=GPg[1]*np.array([.55,1,1])+[0,lat*.24,-.16];u=nzn(np.array([.1,lat*.75,-.25]));rt=rt+[.30,lat*.10,-.15];F=F+[.24,lat*.04]
                         if line in'148':g=GPg[1]*np.array([.55,1,1])+[0,-lat*(.24 if line=='8' else .10),-.20];u=nzn(np.array([.20,-lat*.85,-.40] if line=='8' else [-.05,-lat*.62,-.60]))
             if FORM is not None:import forms;F=forms.stance(FORM,F,K) if K!='Y' else F
-            dr_,dg_=room(K,role);ex=({'6':.26,'3':.12,'2':.13,'5':.07,'1':-.05,'8':-.02}.get(line,0) if role==1 and K in('s','k','p','b0','b1') else 0);dr_+=ex;dg_+=ex;dr_-={'2':.20,'1':.05,'3':.05,'5':.06}.get(line,0) if role==0 and K in('h','R') else 0;own=OWN(role)@np.array([1.,0,0]);f1=Rz(rot)@own
+            dr_,dg_=(0.,0.) if film else room(K,role);ex=({'6':.26,'3':.12,'2':.13,'5':.07,'1':-.05,'8':-.02}.get(line,0) if role==1 and K in('s','k','p','b0','b1') else 0);dr_+=ex;dg_+=ex;dr_-={'2':.20,'1':.05,'3':.05,'5':.06}.get(line,0) if role==0 and K in('h','R') else 0;own=OWN(role)@np.array([1.,0,0]);f1=Rz(rot)@own
             for jj in range(t+1 if k else 0,t1+1):fdir[jj,p]=Rz(pm((jj-t)/max(n,1))[1] if sd else rot)@own;DG[jj,p]=dg_*(1-(.0 if not(strike and role==0) else np.exp(-.5*((jj-(t1-APEX-1))/4.2)**2)*(1-max(0,(jj-t1+APEX)/APEX)**2*.0 )) if jj<t1 else 1);DR[jj,p]=dr_
             W=dict(g=g@Rz(rot).T,u=u@Rz(rot).T,Rp=Rz(rot)@Rp,Rc=Rz(rot)@Rc,root=rt@Rz(rot).T+M);Fw=F@Rz(rot)[:2,:2].T+m-dr_*f1[:2];Tw=TT+np.degrees(rot)
             if lh is not None:
                 tg['lh'][t1,p]=lh@Rz(rot).T;w['lh'][t1,p]=2.5 if K=='Y' else 1.
                 if K in('H2','T','kh','K2'):tg['lh'][(t+t1)//2,p]=lh@Rz(rot).T;w['lh'][(t+t1)//2,p]=.5
             if K=='s':
-                bk=1 if role==1 else 0;R1=Rz(rot)@Ry(10 if role==1 else 6)@Rx((11 if role==1 else -8)*LAT(line))@Rz(np.radians((-13 if role==1 else 11)*LAT(line)))@Rc;reb.append((t1,p,R1,W['root']+[0,0,-.052]+(.035 if role==1 else 0)*np.array([np.cos(rot),np.sin(rot),0])))
+                bk=1 if role==1 else 0;R1=Rz(rot)@Ry(10 if role==1 else 9)@Rx((11 if role==1 else -8)*LAT(line))@Rz(np.radians((-13 if role==1 else 11)*LAT(line)))@Rc;reb.append((t1,p,R1,W['root']+[0,0,-.052]+(.035 if role==1 else 0)*np.array([np.cos(rot),np.sin(rot),0])))
             if K in'GCLA' or who is not None and K[0] in'KH':
                 for f__,sg_ in((.36,1),(.72,-1)):
                     j_=t+int(n*f__)
                     if n>=20 and w['Rc'][j_,p]==0:tg['Rc'][j_,p]=Rz(rot)@Ry(sg_*rng.uniform(3,8))@Rx(sg_*rng.uniform(-7,7))@Rz(np.radians(sg_*rng.uniform(3,10)))@Rc;w['Rc'][j_,p]=.30
-            for kk in W:tg[kk][t1,p]=W[kk];w[kk][t1,p]=sp['w'] if K=='Y' else 1. if K not in('R','b0','b1') and K[0]!='V' else 3.
+            for kk in W:tg[kk][t1,p]=W[kk];w[kk][t1,p]=(1. if film else sp['w']) if K=='Y' else 1. if K not in('R','b0','b1') and K[0]!='V' else 3.
             if x[0]=='h' and role==1 and line in'148':tg['g'][early[0],p]=early[1];tg['u'][early[0],p]=early[2];w['g'][early[0],p]=w['u'][early[0],p]=.6
             # way to it, shaped like a real wind-up
             if strike and role==0:
@@ -381,6 +389,20 @@ def build(P,turn=None,adv=.27,start=(0.,0.,0.)):
                     lf=np.array([-np.sin(rot),np.cos(rot),0])*(1 if role==0 else -1)
                     for f__,dz in((.28,-.028),(.66,.022)):
                         j_=t+int(n*f__);tg['root'][j_,p]=r0+(W['root']-r0)*f__+lf*sw+[0,0,dz];w['root'][j_,p]=.6
+            if film and x[3]>0:
+                Rw=Rz(rot);r_=ro_(role);kk_=np.arange(kp,kf+1);jj=t+kk_-kp;edge=np.clip(np.minimum(kk_,fp_['marks'][-1]-kk_)/6.,.15,1);tg['g'][jj,p]=(film['g'][kk_,r_]-film['sm'][kk_,r_])@Rw.T;tg['u'][jj,p]=film['u'][kk_,r_]@Rw.T;tg['Rp'][jj,p]=Rw@film['Rp'][kk_,r_];tg['Rc'][jj,p]=Rw@film['Rc'][kk_,r_];tg['root'][jj,p]=film['root'][kk_,r_]@Rw.T+M
+                FW_=float(os.environ.get('FW','1'))
+                for z_,v_ in(('g',.9),('u',1.6),('Rp',.8),('Rc',1.1),('root',.7)):w[z_][jj,p]=v_*edge*FW_
+                dd=film['J'][kk_,r_];sg_=films.nzn(np.stack([dd[:,b_]-dd[:,a__] for a__,b_ in((0,2),(1,3),(2,4),(3,5),(6,8),(7,9),(8,10),(9,11))],1));tg['d'][jj,p]=sg_@Rw.T;w['d'][jj,p]=edge*FW_;tg['lh'][jj,p]=(dd[:,4]-film['sm'][kk_,r_]-[0,0,.035])@Rw.T;w['lh'][jj,p]=.8*edge*(1-film['two'][kk_,r_]);two[jj,p]=film['two'][kk_,r_];lim[jj,p]=-1.;top[jj,p]=1.6;hipl[jj,p]=.3;DG[jj,p]=0;DR[jj,p]=0
+                tg['ft'][jj,p,:,:2]=dd[:,10:12,:2]@Rw[:2,:2].T+m;tg['ft'][jj,p,:,2]=np.where(film['on'][kk_,r_]>0,0,np.maximum(0,dd[:,10:12,2]-.123));tg['to'][jj,p]=film['to'][kk_,r_]+np.degrees(rot)
+                for f_ in(0,1):
+                    tg['ft'][t1+1:,p,f_,:2]=tg['ft'][t1,p,f_,:2];tg['ft'][t1+1:,p,f_,2]=0;tg['to'][t1+1:,p,f_]=tg['to'][t1,p,f_];o_=film['on'][kk_,r_,f_]>0;c_=np.where(np.diff(o_.astype(int))==-1)[0]
+                    if x[3]==1:
+                        O_=film['on'][:,r_,f_]>0;q_=np.where(np.diff(O_.astype(int))!=0)[0]
+                        for a__ in[v for v in q_ if O_[v]]:
+                            b_=[v for v in q_ if v>a__]
+                            if b_:STEPS.append([p,f_,float(t+a__),float(t+b_[0])])
+                foot[p]=(tg['ft'][t1,p,:,:2].copy(),tg['to'][t1,p].copy());FZ[p]=[0.,0.];continue
             # steps
             if foot[p] is None:foot[p]=(Fw,Tw);tg['ft'][:,p,:,:2]=Fw;tg['to'][:,p]=Tw
             F0,T0=foot[p];ld=(LEADA if role==0 else LEADD).get(line,0) if line else 0
@@ -399,7 +421,7 @@ def build(P,turn=None,adv=.27,start=(0.,0.,0.)):
             elif pa=='q' and role==1:win=[(.10,.60),(.40,.92)] if K==pa else [(.05,.6),(.3,.95)]
             elif K[0]=='K':mv=((1 if K in('K1','K3') else 0) if role==who else (0 if K in('K1','K3') else 1));win=[(.05,.93),(.30,.80)] if mv==0 else [(.30,.80),(.05,.93)]
             elif K=='G' and P[k-1][0]=='T' and role!=P[k-1][1]:win=[(.02,.46),(.44,.90)]
-            elif K=='Y':win=sp['win'] or [(.05,.62),(.36,.95)]
+            elif K=='Y':win=(None if film else sp['win']) or [(.05,.62),(.36,.95)]
             elif K[0]=='E':win=[(.10,.60),(.34,.90)]
             elif K[0]=='N':win=[(.04,.50),(.46,.94)]
             elif K=='T':win=[(.05,.60),(.05,.50)] if role!=who else [(.02,.62),(.10,.80)]
@@ -422,13 +444,18 @@ def build(P,turn=None,adv=.27,start=(0.,0.,0.)):
             two[(t+n//2 if k else 0):t1+n//2+1,p]=tw
         if x[0] in('s','k','p','q'):con.append((t1,line,att))
         if K=='kh':con.append((t1,line,att))
-        if K=='Y' and x[3] in aggr.S[x[2]].get('con',()):con.append((t1,'8',att if who==0 else 1-att))
-        beats.append(dict(_=dict(pm=pm,rot=rot,M=M,a=(0. if sd or not strike else a_),near=bool(k and (P[k-1][0]=='s' and K=='s' or (k>1 and P[k-1][0][0] in'VZ' and K=='s')) and strike),ev=ev,pa=pa,who=who),kind=x[0],line=line,how=x[1] if K in'CXLA' or who is not None else None,mv=[x[2],x[3]] if K=='Y' else None,side=list(sd) if sd else None,swap=int(x[2]) if x[0]=='s' else 0,press=int(press),att=att,t0=t,t1=t1));t=t1
+        if K=='Y' and not film and x[3] in aggr.S[x[2]].get('con',()):con.append((t1,'8',att if who==0 else 1-att))
+        if film and x[3] in aggr.S[x[2]]['con']:
+            con.append((t1,'8',att if who==0 else 1-att))
+            e_=films.ends(film,kf);FEND.append((t1,att if who==0 else 1-att,e_[0]));FEND.append((t1,1-(att if who==0 else 1-att),e_[1]))
+        if film and x[3]==len(aggr.S[x[2]]['ph'])-1:
+            r2=Rz(rot)[:2,:2];m=r2@film['end'][0]+m;th=rot+film['end'][1]
+        beats.append(dict(_=dict(pm=pm,rot=rot,M=M,a=(0. if sd or not strike else a_),near=bool(k and (P[k-1][0]=='s' and K=='s' or (k>1 and P[k-1][0][0] in'VZ' and K=='s')) and strike),ev=ev,pa=pa,who=who),kind=x[0],line=line,how=x[1] if K in'CXLA' or who is not None else None,mv=[x[2],x[3]] if K=='Y' else None,film=int(bool(film)),side=list(sd) if sd else None,swap=int(x[2]) if x[0]=='s' else 0,press=int(press),att=att,t0=t,t1=t1));t=t1
     aux=dict(lim=lim,top=top,hipl=hipl,reb=reb,DG=DG,DR=DR,fdir=fdir)
-    if FORM is not None:import forms;aux_.update(end=np.ones((T,2)));aux['end']=aux_['end'];forms.restyle(sys.modules[__name__],FORM,tg,w,two,con,beats,aux)
+    if FORM is not None:import forms;aux_.update(end=np.ones((T,2)));[aux_['end'].__setitem__((t_,p_),e_) for t_,p_,e_ in FEND];aux['end']=aux_['end'];forms.restyle(sys.modules[__name__],FORM,tg,w,two,con,beats,aux)
     rb={(t_+5,p_) for t_,p_,_,_ in reb};on=w['g']>0;tg['g'][on]+=(fdir*DG[...,None])[on];on=w['root']>0;tg['root'][on]-=(fdir*DR[...,None])[on]
     for t_,p_,R1,r1 in reb:
-        if t_+6<T and w['Rc'][t_+5,p_]==0:tg['Rc'][t_+5,p_]=R1;w['Rc'][t_+5,p_]=.34;tg['root'][t_+5,p_]=r1-fdir[t_,p_]*DR[t_,p_];w['root'][t_+5,p_]=.22
+        if t_+6<T and w['Rc'][t_+5,p_]==0:tg['Rc'][t_+5,p_]=R1;w['Rc'][t_+5,p_]=.34;tg['root'][t_+5,p_]=r1-fdir[t_,p_]*DR[t_,p_];w['root'][t_+5,p_]=.45
     w['lim'],w['top'],w['hipl']=lim,top,hipl;return T,tg,w,two,con,beats
 FORM=None;BASE=None;aux_={}
 SMO=.22
@@ -439,6 +466,10 @@ def prior():
         z,_=load(T)
         for p in(0,1):
             Rc,Rp=z['Rc'][:,p],z['Rp'][:,p];d=nzn(z['p_d'][:,p].astype(float));a=lambda v,R:np.einsum('nji,nkj->nki',R,v).reshape(len(R),-1);S.append(np.concatenate([a(d[:,:4],Rc),a(d[:,4:8],Rp)*.5,a(np.stack([z['g'][:,p]-z['sm'][:,p]],1),Rc)*1.5,a(z['u'][:,p][:,None],Rc)*.5,np.einsum('nji,njk->nik',Rp,Rc)[:,:,:2].reshape(len(R:=Rc),-1)*1.5],1))
+    for T in('A1','A3','A2'):        # the fast takes, every third picture of the 60 a second
+        z=np.load(f'/tmp/vp/{T}_fit.npz')
+        for p in(0,1):
+            q_=slice(0,None,3);Rc,Rp=z['Rc'][q_,p],z['Rp'][q_,p];d=nzn(z['p_d'][q_,p].astype(float));a=lambda v,R:np.einsum('nji,nkj->nki',R,v).reshape(len(R),-1);S.append(np.concatenate([a(d[:,:4],Rc),a(d[:,4:8],Rp)*.5,a(np.stack([z['g'][q_,p]-z['sm'][q_,p]],1),Rc)*1.5,a(z['u'][q_,p][:,None],Rc)*.5,np.einsum('nji,njk->nik',Rp,Rc)[:,:,:2].reshape(len(Rc),-1)*1.5],1))
     S=np.concatenate(S);mu=S.mean(0);U,s,V=np.linalg.svd(S-mu,full_matrices=False);sd=s/np.sqrt(len(S));return mu,V,1/(sd**2+.02)
 def solve(T,tg,w,two,con,beats,it=2600,quiet=False):
     mu,V_,iv=[jnp.array(x,jnp.float32) for x in prior()];tj={k:jnp.array(v,jnp.float32) for k,v in tg.items()};wj={k:jnp.array(v,jnp.float32) for k,v in w.items()};tw=jnp.array(gf(two,4,axis=0),jnp.float32);LIM,TOP,HIPL=[jnp.array(gf(w[k_],5,axis=0),jnp.float32) for k_ in('lim','top','hipl')]
@@ -461,15 +492,34 @@ def solve(T,tg,w,two,con,beats,it=2600,quiet=False):
     for b in beats:
         attk[b['t0']+1:b['t1']+1]=b['att'];n=b['t1']-b['t0']
         if b['kind'] in('s','d','p','q') or b['kind'] in EVK:bz[b['t0']+5:b['t1']-3]=1
+    CE=np.ones((len(CI),2))
+    for t_,p_,e_ in FEND:CE[list(CI).index(t_),p_]=e_
+    CE=jnp.array(CE,jnp.float32)
     BI=np.array([j for b in beats if b['kind']=='L' for j in range(b['t0']+(8 if b['how']==0 else 1),b['t1']+1)],int)
     ix=jnp.arange(T);aj=jnp.array(attk);bz=jnp.array(bz,jnp.float32)
     ST=FORM=='staff';HO=.27 if ST else .10
+    # weight: what the ground has to carry. where the soles stand is known; the pressure point (centre of mass minus height x push / weight) has to lie on them,
+    # and nobody hangs in the air: with both feet off the ground he falls
+    PW=float(os.environ.get('PHYS','1'));ftz=tg['ft'][...,2];ond=ftz<.03;tdv=np.stack([np.cos(np.radians(tg['to'])),np.sin(np.radians(tg['to']))],-1);so=np.stack([tg['ft'][...,:2]-tdv*.05,tg['ft'][...,:2]+tdv*.15],3).reshape(T,2,4,2);oo=np.repeat(ond,2,axis=2)
+    sf=np.where(oo[...,None],so,np.take_along_axis(so,oo.argmax(-1)[...,None,None],2));prs=[(a_,b_) for a_ in range(4) for b_ in range(a_+1,4)];SA=jnp.array(np.stack([sf[:,:,a_] for a_,b_ in prs],2),jnp.float32);SB=jnp.array(np.stack([sf[:,:,b_] for a_,b_ in prs],2),jnp.float32)
+    lie=np.zeros((T,2),bool)
+    for b in beats:
+        if b['kind']=='Y' and not b.get('film'):
+            for r_ in(0,1):
+                ph=aggr.S[b['mv'][0]]['ph'][b['mv'][1]][1 if r_==b['how'] else 2]
+                if ph['at'][2]<.47 or min(ph['ch'][1],0)<-48:p_=b['att'] if r_==0 else 1-b['att'];lie[max(0,b['t0']-6):b['t1']+8,p_]=True
+    grd=jnp.array((ond.any(-1)&~lie)[3:-3],jnp.float32);fly=(~ond.any(-1))&~lie;fly[1:-1]&=fly[2:]&fly[:-2];fly=jnp.array(fly[3:-3],jnp.float32)
+    def mass(q,p):
+        J=q['J'];h=p['root'];sm=q['sm'];Z=q['Rc'][...,2];m_=lambda a,b,f:J[:,:,a]*(1-f)+J[:,:,b]*f
+        return .355*(h*.55+sm*.45)+.142*(sm+Z*.02)+.081*(sm+Z*.26)+.10*(m_(6,8,.433)+m_(7,9,.433))+.0465*(m_(8,10,.433)+m_(9,11,.433))+.0145*(J[:,:,12]*.4+J[:,:,10]*.6+J[:,:,13]*.4+J[:,:,11]*.6)+.028*(m_(0,2,.436)+m_(1,3,.436))+.016*(m_(2,4,.43)+m_(3,5,.43))+.006*(J[:,:,4]+J[:,:,5])+.012*(q['g']+q['u']*.05)
+    def push(q,p):
+        c=mass(q,p);A=(c[6:]-2*c[3:-3]+c[:-6])/(3/60.)**2;gz=jnp.maximum(9.81+A[...,2],3.4);zp=c[3:-3,:,:2]-(c[3:-3,:,2:3]/gz[...,None])*A[...,:2];d=SB[3:-3]-SA[3:-3];v=zp[:,:,None]-SA[3:-3];t=jnp.clip((v*d).sum(-1)/((d*d).sum(-1)+1e-6),0,1);D=jnp.sqrt((( v-d*t[...,None])**2).sum(-1)+1e-6).min(-1);return A,jnp.maximum(D-.055,0),gz
     if FORM is not None:      # the point where the blades meet is given (from the general form), so that every form fits every other one
-        z0=np.load(f'/tmp/vp/{BASE}_fit.npz');zg=z0['g'].astype(float)+[0,0,.035];zu=z0['u'].astype(float);tt=np.unique(np.r_[CI,BI]).astype(int);e0,s0,t0_=[np.array(x) for x in seg(jnp.array(zg[tt,0]),jnp.array(zu[tt,0]),jnp.array(zg[tt,1]),jnp.array(zu[tt,1]))]
+        z0=np.load(f'/tmp/vp/{BASE}_fit.npz');zg=z0['g'].astype(float)+[0,0,.035];zu=z0['u'].astype(float);tt=np.unique(np.r_[CI,BI]).astype(int);EE=np.ones((len(tt),2));[EE.__setitem__((list(tt).index(t_),p_),e_) for t_,p_,e_ in FEND];zu=zu.copy();zu[tt]*=EE[...,None];e0,s0,t0_=[np.array(x) for x in seg(jnp.array(zg[tt,0]),jnp.array(zu[tt,0]),jnp.array(zg[tt,1]),jnp.array(zu[tt,1]))]
         XP=.5*(zg[tt,0]+zu[tt,0]*s0[:,None]+zg[tt,1]+zu[tt,1]*t0_[:,None]);XT=jnp.array(tt);XP=jnp.array(XP,jnp.float32);XE=jnp.array(aux_['end'][tt],jnp.float32);XW=jnp.array(np.where(np.isin(tt,CI),1.,.35),jnp.float32)
     def loss(p,k):
         q=joints(p);J=q['J'];g=q['g'];u=q['u'];E={};n=T/60.
-        E['tar']=((wj['g']*((g-q['sm']-tj['g'])**2).sum(-1)).sum()*260+(wj['u']*((u-tj['u'])**2).sum(-1)).sum()*55+(wj['Rc']*((q['Rc']-tj['Rc'])**2).sum((-1,-2))).sum()*22+(wj['Rp']*((q['Rp']-tj['Rp'])**2).sum((-1,-2))).sum()*22+(wj['root']*((p['root']-tj['root'])**2).sum(-1)).sum()*420)/n
+        E['tar']=((wj['g']*((g-q['sm']-tj['g'])**2).sum(-1)).sum()*260+(wj['u']*((u-tj['u'])**2).sum(-1)).sum()*55+(wj['Rc']*((q['Rc']-tj['Rc'])**2).sum((-1,-2))).sum()*22+(wj['Rp']*((q['Rp']-tj['Rp'])**2).sum((-1,-2))).sum()*22+(wj['root']*((p['root']-tj['root'])**2).sum(-1)).sum()*420+(wj['d']*((nz(p['d'])[:,:,:8]-tj['d'])**2).sum((-1,-2))).sum()*9)/n
         E['foot']=(((J[:,:,10:12]-ftg)**2).sum()*5000+((nz(J[:,:,12:14]-J[:,:,10:12])[...,:2]-tv*.95)**2).sum()*6+(jnp.maximum(.03-J[:,:,12:14,2],0)**2).sum()*3000)/n*.25
         Rc,Rp=q['Rc'],q['Rp'];d_=nz(p['d']);a=lambda v,R:jnp.einsum('nwji,nwkj->nwki',R,v).reshape(T,2,-1);X=jnp.concatenate([a(d_[:,:,:4],Rc),a(d_[:,:,4:8],Rp)*.5,a((g-q['sm'])[:,:,None],Rc)*1.5,a(u[:,:,None],Rc)*.5,jnp.einsum('nwji,nwjk->nwik',Rp,Rc)[:,:,:,:2].reshape(T,2,-1)*1.5],-1)-mu;Y=X@V_.T;E['pri']=((Y**2)*iv).sum()/n*.0016
         pel=p['root'];E['sm']=((acc(J)**2).sum()*3.2e3+(acc(pel)**2).sum()*1.0e4+(acc(Rc)**2).sum()*360+(acc(Rp)**2).sum()*850+(jrk(pel)**2).sum()*6e3+(hm*acc(g)**2).sum()*2.6e3+(hm*acc(g+u)**2).sum()*3.2e2+(acc(p['clav'])**2).sum()*2.4e3)/n*k['s']
@@ -477,7 +527,7 @@ def solve(T,tg,w,two,con,beats,it=2600,quiet=False):
         kn=lambda t,s_:((s_-(s_*t).sum(-1,keepdims=True)*t)*(-Rp[...,:,1])).sum(-1);E['bend']=(jnp.maximum(.03+kn(d_[:,:,4],d_[:,:,6]),0)**2+jnp.maximum(.03+kn(d_[:,:,5],d_[:,:,7]),0)**2).sum()*70/n
         E['twist']=(jnp.maximum(HIPL-(Rp[...,0]*Rc[...,0]).sum(-1),0)**2).sum()*60/n+(jnp.maximum(LIM-Rc[...,2,2],0)**2).sum()*60/n+(jnp.maximum(pel[...,2]-TOP,0)**2).sum()*3000/n
         E['near']=((jnp.maximum(.25-jnp.linalg.norm(g-J[:,:,1]+1e-6,axis=-1),0)**2).sum()+(jnp.maximum(.25-jnp.linalg.norm(lw-J[:,:,0]+1e-6,axis=-1),0)**2).sum())*1500/n+(jnp.maximum(-.60-(u*d_[:,:,3]).sum(-1),0)**2).sum()*60/n
-        e,s,t=seg(g[CI,0],u[CI,0],g[CI,1],u[CI,1]);E['con']=((e**2).sum()*9000+((s-.6)**2).sum()*1.+((t-.55)**2).sum()*1.)/n*k['c']
+        ue=u[CI]*CE[...,None];e,s,t=seg(g[CI,0],ue[:,0],g[CI,1],ue[:,1]);E['con']=((e**2).sum()*9000+((s-.6)**2).sum()*1.+((t-.55)**2).sum()*1.)/n*k['c']
         if FORM is not None:
             b=XE[...,None]*u[XT];v=XP[:,None]-g[XT];s=(v*b).sum(-1);e=v-b*s[...,None];E['con']=(((e**2).sum(-1)*XW[:,None]).sum()*7000+(jnp.maximum(.38-s,0)**2+jnp.maximum(s-.86,0)**2).sum()*400)/n*k['c']
         # the striker's blade keeps clear of the other body and of his own, before the touch
@@ -489,6 +539,8 @@ def solve(T,tg,w,two,con,beats,it=2600,quiet=False):
             E['clr2']=sum(clear(q0[:,w],q1[:,w],p['root'][:,w]-ho,q['sm'][:,w]+jnp.array([0,0,.27]),.17).sum()*420+clear(q0[:,w],q1[:,w],J[:,w,6],J[:,w,8],.13).sum()*260+clear(q0[:,w],q1[:,w],J[:,w,7],J[:,w,9],.13).sum()*260+clear(q0[:,w],q1[:,w],J[:,w,8],J[:,w,10],.11).sum()*200+clear(q0[:,w],q1[:,w],J[:,w,9],J[:,w,11],.11).sum()*200+clear(g[:,w]+u[:,w]*.18,u[:,w]*.92,J[:,w,7],J[:,w,9],.12).sum()*200+clear(g[:,w]+u[:,w]*.18,u[:,w]*.92,J[:,w,6],J[:,w,8],.12).sum()*200 for w in(0,1))/n+(jnp.maximum(.05-(q0+q1)[...,2],0)**2).sum()*500/n
         if len(BI) and FORM is None:
             eb,sb,tb=seg(g[BI,0],u[BI,0],g[BI,1],u[BI,1]);E['bind']=((eb**2).sum()*3000+((sb-.34)**2).sum()*1.5+((tb-.34)**2).sum()*1.5)/n*k['c']
+        if PW>0:
+            A_,out_,gz_=push(q,p);E['zmp']=(grd*hub(out_,.12)).sum()*650*PW/n*k['p'];E['fly']=(fly*(((A_/9.81+jnp.array([0,0,1.]))**2).sum(-1))).sum()*6*PW/n*k['p'];E['gz']=(grd*(jnp.maximum(3.4-9.81-A_[...,2],0)**2+.3*jnp.maximum(A_[...,2]-11.,0)**2)).sum()*.02*PW/n*k['p']
         E['flo']=(jnp.maximum(.06-(g+u*BL)[...,2],0)**2).sum()*400/n
         return sum(E.values()),E
     def run(p,k,it,lr):
@@ -499,7 +551,29 @@ def solve(T,tg,w,two,con,beats,it=2600,quiet=False):
         (p,_,_),ls=jax.lax.scan(st,(p,m,v),jnp.arange(it,dtype=jnp.float32));l,E=loss(p,kk)
         if not quiet:print(k,'%.1f -> %.1f'%(ls[0],l),{a:round(float(b),2) for a,b in E.items()},flush=True)
         return p
-    p=run(p,dict(s=.12,c=.1),int(it*.35),.02);p=run(p,dict(s=SMO,c=1.),int(it*.65),.012);q=joints(p);e,s,t=seg(q['g'][CI,0],q['u'][CI,0],q['g'][CI,1],q['u'][CI,1])
+    if os.environ.get('SELF'):      # another pass over what is there
+        zb=np.load('/tmp/vp/%s_fit.npz'%os.environ['SELF'])
+        for k_ in p:
+            x_=zb['p_'+k_].astype(np.float32).copy()
+            if k_=='root':x_[...,2]+=.035
+            p[k_]=jnp.array(x_)
+        p={k_:np.array(x_) for k_,x_ in p.items()};fr_=(w['Rc'][...]>0)&(w['d'][...]>0)&(w['Rp'][...]>0);import unwind
+        for p_ in(0,1):
+            j_=np.where(fr_[:,p_])[0];o3=lambda x:(lambda a,b:np.stack([a,nzn(b-a*(a*b).sum(-1,keepdims=True)),np.cross(a,nzn(b-a*(a*b).sum(-1,keepdims=True)))],-1))(nzn(x[:,:3].astype(float)),x[:,3:].astype(float))
+            Rq,Rr=o3(p['Rp'][:,p_]),o3(p['Rc'][:,p_]);Rq[j_]=tg['Rp'][j_,p_];Rr[j_]=tg['Rc'][j_,p_];p['d'][j_,p_,:8]=tg['d'][j_,p_]
+            Rq,Rr,n_=unwind.unwind(Rq,Rr,45,7,'turned right way about: man %d'%p_);p['Rp'][:,p_]=f6(Rq);p['Rc'][:,p_]=f6(Rr)
+        p={k_:jnp.array(x_,jnp.float32) for k_,x_ in p.items()}
+        p=run(p,dict(s=SMO,c=1.,p=1.),it,.012)
+    elif FORM is not None and os.environ.get('WARM','1')=='1':       # start from the general form: same steps, same touches, only another body
+        zb=np.load(f'/tmp/vp/{BASE}_fit.npz')
+        for k_ in('root','Rp','Rc','d','clav')+(() if ST or os.environ.get('ARMS')=='new' else ('grip','u')):
+            x_=zb['p_'+k_].astype(np.float32).copy()
+            if k_=='root':x_[...,2]+=.035
+            if k_=='d' and FORM in('makashi','maul1'):x_[:,:,([0,1,2,3] if os.environ.get('ARMS')=='new' else [0,2])]=np.array(p['d'])[:,:,([0,1,2,3] if os.environ.get('ARMS')=='new' else [0,2])]       # the free arm is somewhere else altogether
+            p[k_]=jnp.array(x_)
+        p=run(p,dict(s=.17,c=.6,p=.6),int(it*.25),.014);p=run(p,dict(s=SMO,c=1.,p=1.),int(it*.75),.010)
+    else:p=run(p,dict(s=.12,c=.1,p=.15),int(it*.35),.02);p=run(p,dict(s=SMO,c=1.,p=1.),int(it*.65),.012)
+    q=joints(p);e,s,t=seg(q['g'][CI,0],q['u'][CI,0],q['g'][CI,1],q['u'][CI,1])
     if not quiet:
         if len(BI):eb,sb,tb=seg(q['g'][BI,0],q['u'][BI,0],q['g'][BI,1],q['u'][BI,1]);print('lock gap cm',np.percentile(np.linalg.norm(np.array(eb),axis=1)*100,[50,100]).round(1),'on blades',np.array(sb).mean().round(2),np.array(tb).mean().round(2))
         if FORM is not None:
@@ -510,7 +584,7 @@ def save(name,T,p,q,two,con,beats):
     q={k:np.array(v).copy() for k,v in q.items()};p={k:np.array(v).copy() for k,v in p.items()}
     for x in(q['J'],q['g'],q['sm'],p['root']):x[...,2]-=.035     # rt.py counts a standing ankle as 0.088 m
     base_=np.array([.185,.105,.50,.285,.255,.42,.41,.17]);np.savez(f'/tmp/vp/{name}_fit.npz',a0=0,two=two,BC=np.ones((T,2)),p_len=np.tile(np.log(L/base_),(2,1)),p_bl=BL,p_cpos=np.zeros((T,2)),**{k:np.array(v) for k,v in q.items()},**{'p_'+k:np.array(v) for k,v in p.items()})
-    [b.pop('_',None) for b in beats];json.dump(dict(form=FORM,lock={a+b:.06 for a in '01' for b in 'lr'},contact=[[int(c[0]),1] for c in con],beats=beats,steps=STEPS),open(f'/tmp/vp/{name}.json','w'))
+    [b.pop('_',None) for b in beats];json.dump(dict(form=FORM,lock={a+b:.06 for a in '01' for b in 'lr'},contact=[[int(c[0]),1] for c in con],ends=[[int(a_),int(b_),float(c_)] for a_,b_,c_ in FEND],beats=beats,steps=STEPS),open(f'/tmp/vp/{name}.json','w'))
 if __name__=='__main__':
     import time
     if len(sys.argv)>4:FORM=sys.argv[4];BASE=sys.argv[5]

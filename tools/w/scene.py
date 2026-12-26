@@ -21,7 +21,7 @@ for q,s in enumerate(sc):
     col=np.array([CL[w][0] for w in s['who']]);pid=np.array([CL[w][1] for w in s['who']],float)
     man=np.concatenate([np.stack(J,2).reshape(T,n,42),g,u,sm,up,fw,s['nb'][:,:,None].astype(float),np.tile(col,(T,1,1)),np.tile(pid[None,:,None],(T,1,1))],2)
     mid=gf((s['o'].min(1)+s['o'].max(1))/2,16,axis=0,mode='nearest')/36.5;r=gf(np.linalg.norm(s['o']-s['o'].mean(1,keepdims=True),axis=2).max(1),16,mode='nearest')/36.5
-    ax=s['o'][:,1]-s['o'][:,0];an=np.unwrap(np.arctan2(ax[:,1],ax[:,0]));a=side(s['o'],T) if n>2 else an[0]+(gf(an,40,mode='nearest')-an[0])*.25+np.radians(-90)+np.linspace(0,.8,T);dist=(2.05 if n>2 else 2.45)+1.55*r;hz=1.55+.35*np.sin(np.linspace(0,3.1,T))
+    ax=s['o'][:,1]-s['o'][:,0];an=np.unwrap(np.arctan2(ax[:,1],ax[:,0]));a=side(s['o'],T) if n>2 else an[0]+(gf(an,40,mode='nearest')-an[0])*.25+np.radians(-90)+np.linspace(0,.8,T);dist=(2.60 if n>2 else 2.45)+1.62*r;hz=1.55+.35*np.sin(np.linspace(0,3.1,T))
     e=np.c_[mid[:,0]+np.cos(a)*dist,mid[:,1]+np.sin(a)*dist,hz];to=np.c_[mid,np.full(T,.98)];a_=np.concatenate([e,to,np.full((T,1),52.),man.reshape(T,-1)],1).astype('<f4');lo,hi=(int(sys.argv[3]),int(sys.argv[4])) if len(sys.argv)>4 else(0,T);a_=a_[lo:hi]
     open('/tmp/fg/scene_%s.bin'%sys.argv[1],'wb').write(np.array([len(a_),n],'<i4').tobytes()+a_.tobytes())
     lab=' and '.join(dict.fromkeys(names[w] for w in s['who'][1:]));lab=names[s['who'][0]]+' against '+lab if s['who'][0] in('maul','dooku','mauls') else ' - '.join(names[w] for w in s['who'])

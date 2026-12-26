@@ -89,11 +89,14 @@ S['fl']=dict(ph=[(9,S['gk']['ph'][0][1],still),(5,S['gk']['ph'][1][1],brace),(4,
                  (10,P((-X-1.05,0,.82),(-6,-20,0),(-2,-8),[(-.20,.16),(.36,-.14)],g=(.10,-.48,.14),u=(-.20,-.50,.84),lh=(.08,.52,.20)),f_[4])],con=(6,7),end=-xe-.05,fall=3,up=9)
 S['fl']['ph'][-1]=(10,S['fl']['ph'][-1][1],dict(f_[4],at=(X+.02,0,.46)))
 LOCK=['lk','lp','lo','ls','lb','lm','lh'];FREE=['gk','gs','gp','js','jh','tnl','tnr','jtl','jtr','bol','bor','fl']
+import films
+S.update(films.moves());FILM=list(films.LIST);STAFFP=[n for n in FILM if films.LIST[n]['take'][0]=='F']
 def program(fg):
     L=fg.LEN;P_=[('G',30)]
     for n in LOCK:
         for v in(0,1):P_+=[('s','8',0,L['8']+3),('L',0,9)]+[('Y',v,n,i,S[n]['ph'][i][0]) for i in range(len(S[n]['ph']))]+[('G',18)]
     for n in FREE:P_+=[('Y',0,n,i,S[n]['ph'][i][0]) for i in range(len(S[n]['ph']))]+[('G',22)]
+    for n in FILM:P_+=[('Y',0,n,i,S[n]['ph'][i][0]) for i in range(len(S[n]['ph']))]+[('G',26)]
     for K in'bct':
         for n in fg.EV[K]:P_+=[(K,n,0,L[n]+3),('V'+K,n,10 if K in'ct' else 7),('G',18)]
     for K in'bct':
@@ -105,6 +108,7 @@ BLOW,TOUCH,CUT,FLOOR,FORCE=range(5)
 EV_={'lk':[(1,1,BLOW,0)],'lp':[(1,0,BLOW,0),(2,0,BLOW,0),(3,1,BLOW,0)],'lo':[(1,0,BLOW,0)],'ls':[(1,1,BLOW,0)],'lb':[(1,0,BLOW,0)],'lm':[(1,0,BLOW,0),(3,0,BLOW,0)],'lh':[(1,0,BLOW,0),(3,0,BLOW,0)],
      'gk':[(2,1,BLOW,0)],'gs':[(2,0,BLOW,0)],'gp':[(0,1,FORCE,0)],'js':[(2,0,TOUCH,0)],'jh':[(2,0,CUT,0)],'tnl':[(2,0,TOUCH,0)],'tnr':[(2,0,TOUCH,0)],'jtl':[(3,0,TOUCH,0)],'jtr':[(3,0,TOUCH,0)],
      'bol':[(1,0,TOUCH,0),(3,0,CUT,0)],'bor':[(1,0,TOUCH,0),(3,0,CUT,0)],'fl':[(2,1,BLOW,0),(4,0,FLOOR,0),(6,0,TOUCH,0),(8,0,BLOW,1)]}
+for n in FILM:EV_[n]=[(j,0,TOUCH,0) for j in S[n]['con']]
 for n in S:
     if S[n]['fall']>=0 and n!='fl':EV_[n].append((S[n]['fall']+1,0,FLOOR,0))
-IDS=LOCK+FREE
+IDS=LOCK+FREE+FILM

@@ -102,6 +102,7 @@ def restyle(fg,name,tg,w,two,con,beats,aux):
         for role in(0,1):
             p=b['att'] if role==0 else 1-b['att'];O=fg.OWN(role);A=fg.Rz(pm(1.)[1])@O
             gl=lambda:A.T@tg['g'][t1,p];ul=lambda:A.T@tg['u'][t1,p]
+            if b.get('film'):continue             # out of the film: as it was
             if K in('G','C','A') or K=='X':      # his own guard
                 Rc0=fg.Rz(pm(1.)[1])@fg.gq['Rc'][role];rel=fg.gq['Rc'][role].T@O@Rg
                 if K!='X':

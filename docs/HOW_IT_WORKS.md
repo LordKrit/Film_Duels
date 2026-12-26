@@ -97,6 +97,17 @@ The turn stays below the professional value on purpose: the game blends stored f
 - RendMD draws at most 8 blades.
 - A held wind-up restarts the same clip at the same frame with a slower rate.
 
+## Weight (eleventh version)
+- `forge.py` knows the mass of 15 body parts. From the way the centre of mass moves follows where the ground has to push: that point must lie on the soles that stand (`zmp`), the ground can only push up (`gz`), and with both feet off the ground the body falls (`fly`).
+- `rt12.py` puts the centre of mass of the game's skeleton on the same way, because its proportions differ from the solved figure.
+- `c/mass.c` measures it on the finished clips. Half of the time the point is within 3 to 5 cm of the feet, 95 % within 35 to 66 cm. The rest is in the fast steps and the leaps: not perfect yet.
+- In the game `Pace` changes the speed of a running clip, `Bite` slows it for 26 to 90 ms at a touch, and a blade lock sways. `Duel::goTime` is when the move began; `startTime` moves with every change of speed, so blends must use `goTime`.
+
+## Whole exchanges
+`capture` finds both men, the blades and the camera in a take (YOLOv8-pose, own blade tracker, a fit with contacts and physics). `films.py` turns it into targets for `forge.py`, with a way in from the guard and a way out. In the solved set the joints are 2 to 6 cm from the capture (median), in all five forms about 4. The finished skeleton is 5 to 10 cm from the picture; the actors have other proportions. Weakest: Qui-Gon and Maul close together, where one hides the other.
+
+`unwind.py`: a turn can be solved the wrong way about and then snaps round within three pictures. It finds those places and turns hips and chest the short way.
+
 ## Not tested yet
 This version in the running game; how fair the held wind-ups feel; how often real clashes start a duel; evasions with a real player; tight maps and floor edges; other pairs (`g_filmCombat 2`).
 
@@ -113,3 +124,4 @@ This version in the running game; how fair the held wind-ups feel; how often rea
 | 8 | swings from behind the back, light and heavy strikes, combinations, held wind-ups (`New swings.mp4`) |
 | 9 | five forms on the skeleton, two against one, the staff and how it breaks (`New fight sets.mp4`) |
 | 10 | kicks, fists, falls, leaps, a breakout for every character, stances after the duel (`Hard moves.mp4`) |
+| 11 | weight in every move, nine whole exchanges out of the stunt tests and The Phantom Menace (`Weight and film exchanges.mp4`) |

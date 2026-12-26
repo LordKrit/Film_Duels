@@ -193,10 +193,10 @@ index fd5782581ddc3f94b34838c1098a9938f7872c70..ef19ae8630ecd0f3a7888b527ce6a26b
  	{ "npc", Svcmd_NPC_f, CMD_CHEAT },
 diff --git a/code/game/md_filmduel.cpp b/code/game/md_filmduel.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a24395b69544
+index 0000000000000000000000000000000000000000..209c17e474907af119143bc4c89800a9ef334d97
 --- /dev/null
 +++ b/code/game/md_filmduel.cpp
-@@ -0,0 +1,4344 @@
+@@ -0,0 +1,4569 @@
 +/*
 +===========================================================================
 +Film duels, see md_filmduel.h (Krit, Dec 2026)
@@ -261,11 +261,13 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +	constexpr int LINES = 8;                         // one for every direction key
 +	// Kicks, fists, leaps and falls. Read off the duels of the films and the stunt tests at full speed
 +	enum { LK_KICK, LK_FISTS, LK_HAND, LK_SWEEP, LK_RAM, LK_STAFF, LK_HEAD,             // out of a blade lock
-+		HM_KICK, HM_HEEL, HM_FORCE, HM_LEAP, HM_LEAPCUT, HM_TURNL, HM_TURNR, HM_AIRL, HM_AIRR, HM_OPENL, HM_OPENR, HM_FLOOR, MAX_HARD };
++		HM_KICK, HM_HEEL, HM_FORCE, HM_LEAP, HM_LEAPCUT, HM_TURNL, HM_TURNR, HM_AIRL, HM_AIRR, HM_OPENL, HM_OPENR, HM_FLOOR,
++		FX_CHARGE, FX_TURN, FX_PRESS, FX_WHEEL, FX_RIVALS, FX_CLOSE, FX_STAIRS, FX_CORE, FX_RAIL, MAX_HARD };      // whole exchanges, picture by picture out of the stunt tests and the film
 +	const char* const hardNames[MAX_HARD] = { "lock: the boot", "lock: fists", "lock: the open hand", "lock: under the blades, his leg away", "lock: the shoulder", "lock: the staff in his face", "lock: head and heel",
-+		"kick", "spinning kick", "Force, off his feet", "leap", "leap, it cuts", "turning strike, left", "turning strike, right", "turning leap, left", "turning leap, right", "guard beaten open, left", "guard beaten open, right", "on the floor" };
++		"kick", "spinning kick", "Force, off his feet", "leap", "leap, it cuts", "turning strike, left", "turning strike, right", "turning leap, left", "turning leap, right", "guard beaten open, left", "guard beaten open, right", "on the floor",
++		"exchange: Anakin charges", "exchange: Dooku turns him round", "exchange: Dooku presses, blades down", "exchange: the leaping turn", "exchange: high and low", "exchange: over their heads", "exchange: Maul and Obi-Wan", "exchange: Maul and Qui-Gon", "exchange: Qui-Gon at the edge" };
 +	enum { EV_BLOW, EV_TOUCH, EV_CUT, EV_FLOOR, EV_FORCE };
-+	struct HardEvent { int frame, type, part; };     // part: who does it
++	struct HardEvent { int frame, type, part, line; };     // part: who does it. line: where a touch goes (exchanges only)
 +	struct FilmData
 +	{
 +		bool tried = false, ok = false;
@@ -336,7 +338,8 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		bool on = false;
 +		bool wholeFilm = false;
 +		int ent[2] = { -1, -1 };             // [0] plays Mace's part, [1] Sidious' part
-+		int startFrame = 0, startTime = 0, lastFrame = 0, endFrame = 0;
++		int startFrame = 0, startTime = 0, goTime = 0, lastFrame = 0, endFrame = 0;     // goTime: when this move began. startTime moves when its speed changes
++		int exchangeTime = 0;             // not before this another whole exchange out of the films
 +		int deck = DECK_FILM;
 +		int phrase = 0;
 +		int starter = 0;                     // part of the one who attacked first
@@ -378,6 +381,10 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		bool feinted = false, feintRolled = false;
 +		int waits = 0;
 +		int power = 1;                       // strength of this strike: 0 light, 1 medium, 2 heavy
++		int biteUntil = 0;                   // blade on blade, boot on body: the clip almost stands for a few hundredths, so that it is felt
++		float biteRate = 1.0f;
++		bool bitten = false;
++		int pace = 0;                        // 0 not yet, 1 he gathers himself, 2 it flies
 +		int hold = 0, holdUntil = 0;         // he keeps the blade behind him for so many milliseconds before he lets go
 +		int tired[2] = { 0, 0 };             // evasions in a row
 +		// two against one. hub is the man who stands alone, third the one who waits for his opening
@@ -433,6 +440,8 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +	cvar_t* g_filmStaffBreak = nullptr;
 +	cvar_t* g_filmAggression = nullptr;
 +	cvar_t* g_filmFalls = nullptr;
++	cvar_t* g_filmWeight = nullptr;
++	cvar_t* g_filmExchange = nullptr;
 +	int clashCount[MAX_GENTITIES];
 +	int clashTime[MAX_GENTITIES];
 +	int seenFlash = 0;
@@ -457,6 +466,8 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		g_filmForm = gi.cvar("g_filmForm", "0", CVAR_ARCHIVE);        // your form: 0 by character and saber, 1 Juyo, 2 Makashi, 3 Djem So, 4 Soresu, 5 broken staff
 +		g_filmTwo = gi.cvar("g_filmTwo", "1", CVAR_ARCHIVE);          // two against one: a second man may join
 +		g_filmAggression = gi.cvar("g_filmAggression", "1", CVAR_ARCHIVE); // 0 patient, 1 as in the films, 2 without mercy
++		g_filmWeight = gi.cvar("g_filmWeight", "1", CVAR_ARCHIVE);     // how much the blades stick at a touch and the swing gathers itself: 0 off, 2 a lot
++		g_filmExchange = gi.cvar("g_filmExchange", "1", CVAR_ARCHIVE);     // whole exchanges out of the film and the stunt tests: 0 never, 1 now and then, 2 often
 +		g_filmFalls = gi.cvar("g_filmFalls", "1", CVAR_ARCHIVE);     // 1 kicks, fists and the Force can put a man on the floor
 +		g_filmStaffBreak = gi.cvar("g_filmStaffBreak", "1", CVAR_ARCHIVE); // 1 a staff can be cut in two when the guard behind it breaks
 +	}
@@ -523,9 +534,9 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +			{
 +				film.phrases.push_back({ f, a, b ? 1 : 0 });
 +			}
-+			else if (sscanf(line.c_str(), "event %d %d %d", &f, &a, &b) == 3)
++			else if (int l = 0; sscanf(line.c_str(), "event %d %d %d %d", &f, &a, &b, &l) >= 3)
 +			{
-+				film.events.push_back({ f, a, b ? 1 : 0 });
++				film.events.push_back({ f, a, b ? 1 : 0, Com_Clampi(0, LINES - 1, l) });
 +			}
 +			else if (Move h = {}; sscanf(line.c_str(), "hard %d %d %d %d %d %d %d", &h.line, &h.from, &h.swap, &h.part, &h.first, &h.touch, &h.last) == 7)
 +			{
@@ -1163,7 +1174,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		d->startFrame = d->lastFrame = startFrame;
 +		d->endFrame = endFrame;
 +		d->starter = starter;
-+		d->startTime = level.time;
++		d->startTime = d->goTime = level.time;
 +		d->scale = (ModelScale(mace) + ModelScale(sid)) * 0.5f;
 +		Stage(*d, static_cast<float>(startFrame));
 +		for (int k = 0; k < 2; k++)
@@ -1652,7 +1663,8 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		d.move = &m;
 +		d.phase = static_cast<decltype(d.phase)>(phase);
 +		d.starter = m.part;
-+		d.settled = d.perfect = d.feinted = d.feintRolled = false;
++		d.settled = d.perfect = d.feinted = d.feintRolled = d.bitten = false;
++		d.biteUntil = d.pace = 0;
 +		d.lockFrame = -1;
 +		if (phase != Duel::SWING && phase != Duel::LAND)
 +		{
@@ -1663,7 +1675,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +			d.free = false;
 +		}
 +		d.rate = rate * Com_Clamp(0.5f, 1.5f, g_filmTempo->value);
-+		d.startTime = level.time;
++		d.startTime = d.goTime = level.time;
 +		d.lastFrame = static_cast<int>(frame);
 +		d.endFrame = m.last;
 +		d.blend = blend;
@@ -1681,6 +1693,32 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		{
 +			PlayClip(Ent(d.ent[k]), k, frame, blend, d.deck, d.rate);
 +		}
++	}
++
++	// the same clip goes on from here at another speed
++	void Pace(Duel& d, const float rate)
++	{
++		const float frame = FilmFrame(d);
++		d.rate = Q_max(0.05f, rate);
++		d.startFrame = static_cast<int>(frame);
++		d.startTime = level.time - static_cast<int>((frame - d.startFrame) * 1000.0f / (FILM_FPS * d.rate));
++		for (int k = 0; k < 2; k++)
++		{
++			PlayClip(Ent(d.ent[k]), k, frame, 30, d.deck, d.rate);
++		}
++	}
++
++	// how long two blades stick to each other: longer, the harder the strike
++	void Bite(Duel& d, const int ms)
++	{
++		const float weight = Com_Clamp(0.0f, 2.0f, g_filmWeight->value);
++		if (weight <= 0 || d.biteUntil || d.lockFrame >= 0)
++		{
++			return;
++		}
++		d.biteUntil = level.time + static_cast<int>(ms * weight);
++		d.biteRate = d.rate;
++		Pace(d, d.rate * 0.22f);
 +	}
 +
 +	float Tempo(const Duel& d)
@@ -1716,6 +1754,10 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		d.shove = -1;
 +		d.shoveTime = level.time + 2500;
 +		d.hardTime = level.time + Q_irand(1200, 3200);
++		if (id >= FX_CHARGE)
++		{
++			d.exchangeTime = level.time + Q_irand(8000, 15000);
++		}
 +		d.cut = false;
 +		d.attackTime[who] = 0;
 +		d.twinWith = nullptr;
@@ -1759,11 +1801,68 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		}
 +	}
 +
++	// which exchange fits these two: the staff has its own, and nobody else can play them
++	int AnyExchange(const gentity_t* man, const gentity_t* foe)
++	{
++		if (g_filmExchange->value <= 0)
++		{
++			return -1;
++		}
++		const int a = formNow[man->s.number], b = formNow[foe->s.number], who = personNow[man->s.number], other = personNow[foe->s.number];
++		float w[MAX_HARD - FX_CHARGE] = {};
++		if (a == FORM_STAFF && b != FORM_STAFF)
++		{
++			w[FX_STAIRS - FX_CHARGE] = other == OBIWAN ? 4.0f : 2.0f;
++			w[FX_CORE - FX_CHARGE] = other == QUIGON ? 4.0f : 2.0f;
++			w[FX_RAIL - FX_CHARGE] = other == QUIGON ? 4.0f : 2.0f;
++		}
++		else if (a != FORM_STAFF && b != FORM_STAFF)
++		{
++			const bool makashi = who == DOOKU || a == FORM_MAKASHI;
++			w[FX_CHARGE - FX_CHARGE] = makashi ? 0.5f : who == ANAKIN ? 5.0f : 3.0f;
++			w[FX_CLOSE - FX_CHARGE] = makashi ? 0.3f : who == ANAKIN ? 3.0f : 2.0f;
++			for (const int k : { FX_TURN, FX_PRESS, FX_WHEEL, FX_RIVALS })
++			{
++				w[k - FX_CHARGE] = makashi ? 3.0f : 1.0f;
++			}
++		}
++		else
++		{
++			return -1;
++		}
++		static int last = -1;                                                  // not the same one twice in a row
++		float sum = 0;
++		for (int i = 0; i < MAX_HARD - FX_CHARGE; i++)
++		{
++			w[i] = i == last ? 0.0f : w[i];
++			sum += w[i];
++		}
++		float x = Q_flrand(0.0f, sum);
++		for (int i = 0; i < MAX_HARD - FX_CHARGE; i++)
++		{
++			x -= w[i];
++			if (w[i] > 0 && x <= 0)
++			{
++				last = i;
++				return FX_CHARGE + i;
++			}
++		}
++		return -1;
++	}
++
 +	// a hard attack out of the guard, each to his taste. -1: an ordinary strike
 +	int HardAttack(const Duel& d, const gentity_t* man)
 +	{
 +		static constexpr float likes[MAX_PEOPLE][7] = { { 2, 2, 1, 3, 1, 1, 0 }, { 2, 1, 0, 4, 1, 0, 1 }, { 3, 3, 3, 2, 0, 1, 3 }, { 0, 3, 0, 3, 1, 3, 2 },
 +			{ 4, 2, 2, 5, 2, 1, 0 }, { 3, 3, 3, 2, 2, 1, 0 }, { 1, 3, 0, 3, 1, 0, 1 }, { 2, 5, 6, 3, 3, 4, 1 } };   // leap, turn, turn in the air, beat the guard open, kick, heel, Force
++		// a whole exchange has its own clock: it lasts for seconds, and then there is a while without one
++		if (d.third < 0 && level.time > d.exchangeTime && level.time > d.shoveTime - 2500 && Roll(0.30f * g_filmExchange->value))
++		{
++			if (const int id = AnyExchange(man, Ent(d.ent[d.ent[0] == man->s.number ? 1 : 0])); id >= 0)
++			{
++				return id;
++			}
++		}
 +		if (level.time < d.hardTime || !Roll(ByMood(man, 0.50f, 0.20f, 0.48f, 0.03f, 0.62f) * (0.4f + 0.6f * Fury())))
 +		{
 +			return -1;
@@ -1802,6 +1901,13 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		}
 +		if (d.buttons[k] & BUTTON_BLOCK && level.time > d.hardTime)
 +		{
++			if (cmd.forwardmove > 40 && d.third < 0)
++			{
++				if (const int id = AnyExchange(Ent(d.ent[k]), Ent(d.ent[1 - k])); id >= 0)
++				{
++					return id;
++				}
++			}
 +			return side < 0 ? Q_irand(HM_OPENL, HM_OPENR) : side ? HM_OPENR : HM_OPENL;
 +		}
 +		return -1;
@@ -2513,6 +2619,85 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		return true;
 +	}
 +
++	// a whole exchange, as it was fought in front of the camera. He leads it (m.swap); every touch can be the last one
++	template<class Fresh, class Breathe>
++	int Exchange(Duel& d, gentity_t* e[2], const int before, const int now, const Fresh& fresh, const Breathe& breathe)
++	{
++		const FilmData& film = decks[DECK_STRIKES];
++		const Move& m = *d.move;
++		const auto npc = [&d](const int k) { return d.ent[k] != 0; };
++		const auto wants = [&d](const int k, const int within) { return d.ent[k] == 0 && d.attackTime[k] && level.time - d.attackTime[k] < within; };
++		const float frame = FilmFrame(d), own = Com_Clamp(0.5f, 1.5f, g_filmTempo->value);
++		for (const HardEvent& v : film.events)
++		{
++			if (v.frame < m.first || v.frame > m.last || v.type != EV_TOUCH)
++			{
++				continue;
++			}
++			const int att = v.part, def = 1 - v.part;
++			// four frames before the blades meet it is settled whether he gets his up
++			if (before < v.frame - 4 && now >= v.frame - 4)
++			{
++				if (npc(def) ? Roll(0.10f * (1.2f - Skill(e[def]))) : !Parries(d, def, v.line))
++				{
++					const Move* l = FindOut(film.lands, v.line);
++					Go(d, *l, Duel::LAND, att, Q_max(static_cast<float>(l->first), l->from - (v.frame - frame)), 100, d.rate / own);
++					d.power = 1;
++					return CHANGED;
++				}
++				if (npc(def))
++				{
++					d.perfect = false;
++				}
++			}
++			if (v.frame <= before || v.frame > now)
++			{
++				continue;
++			}
++			FilmContact c = {};
++			c.frame = v.frame;
++			c.attacker = att;
++			c.strength = 13;
++			for (const FilmContact& x : film.contacts)
++			{
++				if (x.frame == v.frame)
++				{
++					VectorCopy(x.pos, c.pos);
++				}
++			}
++			Clash(d, c);
++			Heat(d, 0.07f);
++			Drive(d, att, 0.05f);
++			SeeAnswer(e[att], e[def], v.line, d.perfect ? TAPPED : HELD);
++			if (!Defend(d, c))
++			{
++				return Broken(d, v.line, 1, att, 100);
++			}
++			// whoever has had enough of it strikes on his own, or he kicks his way out
++			for (const int k : { def, att })
++			{
++				if (wants(k, 260) || npc(k) && v.frame > m.touch && Roll(0.05f + 0.08f * Fury()))
++				{
++					return fresh(k, 140, false);
++				}
++			}
++			d.perfect = false;
++			Bite(d, 40);
++			return GOES_ON;
++		}
++		if (now >= m.from + 3)
++		{
++			for (const int k : { m.swap, 1 - m.swap })
++			{
++				if (wants(k, 250) || npc(k) && now > before && Roll(ByMood(e[k], 0.12f, 0.04f, 0.07f, 0.0f, 0.15f) * (0.5f + 0.5f * Fury())))
++				{
++					return fresh(k, 160, false);
++				}
++			}
++		}
++		return now >= m.last - 1 ? breathe() : GOES_ON;
++	}
++
 +	// a kick, a fist, a leap: what happens on the way
 +	template<class Fresh, class Breathe>
 +	int HardStep(Duel& d, gentity_t* e[2], const int before, const int now, const Fresh& fresh, const Breathe& breathe)
@@ -2520,6 +2705,10 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		const FilmData& film = decks[DECK_STRIKES];
 +		const Move& m = *d.move;
 +		const int id = m.line, he = m.swap, other = 1 - he, line = HardLine(id);
++		if (id >= FX_CHARGE)
++		{
++			return Exchange(d, e, before, now, fresh, breathe);
++		}
 +		const float frame = FilmFrame(d);
 +		const auto npc = [&d](const int k) { return d.ent[k] != 0; };
 +		const auto wants = [&d](const int k, const int within) { return d.ent[k] == 0 && d.attackTime[k] && level.time - d.attackTime[k] < within; };
@@ -2628,6 +2817,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +					G_Damage(b, a, a, dir, b->currentOrigin, Q_max(1, g_filmDamage->integer / (id == LK_FISTS ? 6 : 4)), DAMAGE_NO_KNOCKBACK | DAMAGE_NO_ARMOR, MOD_MELEE, HL_CHEST);
 +				}
 +				G_AddEvent(b, EV_PAIN, 50);
++				Bite(d, id == LK_FISTS ? 45 : 70);
 +				WP_BlockPointsDrain(b, id == LK_FISTS ? 5 : 10);
 +				Drive(d, v.part, 0.25f);
 +				Heat(d, 0.05f);
@@ -2674,6 +2864,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +				else
 +				{
 +					Clash(d, c);
++					Bite(d, 70);
 +					if (seen)
 +					{
 +						CGCam_Shake(0.35f, 200);
@@ -2768,6 +2959,11 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		const FilmData& film = decks[DECK_STRIKES];
 +		const Move& m = *d.move;
 +		const int att = m.part, def = 1 - att;
++		if (d.biteUntil && level.time >= d.biteUntil)
++		{
++			d.biteUntil = 0;
++			Pace(d, d.biteRate);
++		}
 +		const float frame = FilmFrame(d);
 +		const auto wants = [&d](const int k, const int within)
 +		{
@@ -2999,6 +3195,20 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		{
 +		case Duel::SWING:
 +		{
++			// weight in the swing: slow while he gathers himself, then faster than before. The harder the strike, the more of it
++			if (const float w = (d.power == 2 ? 0.17f : d.power == 1 ? 0.09f : 0.03f) * Com_Clamp(0.0f, 2.0f, g_filmWeight->value); w > 0 && !d.twin && !d.hold && !d.settled)
++			{
++				if (d.pace == 0 && now < m.touch - 6)
++				{
++					d.pace = 1;
++					Pace(d, d.rate * (1.0f - w));
++				}
++				else if (d.pace == 1 && now >= m.touch - 5)
++				{
++					d.pace = 2;
++					Pace(d, d.rate / (1.0f - w) * (1.0f + 1.2f * w));
++				}
++			}
 +			// a feint: in the wind-up the strike turns into another one, from the other side
 +			const float way = (frame - m.first) / Q_max(1, m.touch - m.first);
 +			const auto in = [&m](const std::vector<Move>& list) { return !list.empty() && &m >= list.data() && &m < list.data() + list.size(); };
@@ -3062,7 +3272,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +						feint = Roll((0.3f + 0.9f * s) * ByMood(e[att], 0.07f, 0.10f, 0.24f, 0.03f, 0.10f) + s * Q_max(0.22f * mm.taps, 0.30f * mm.evades));
 +					}
 +				}
-+				else if (d.blockTime[att] > d.startTime && level.time - d.blockTime[att] < 200)
++				else if (d.blockTime[att] > d.goTime && level.time - d.blockTime[att] < 200)
 +				{
 +					feint = true;                                                  // block, tapped in his own wind-up
 +					line = LineOf(e[att]->client->usercmd);
@@ -3189,6 +3399,14 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +			{
 +				return GOES_ON;
 +			}
++			if (d.bitten && d.biteUntil)
++			{
++				return GOES_ON;                                                    // they still stick to each other
++			}
++			const int mode = g_SerenityJediEngineMode ? g_SerenityJediEngineMode->integer : 0;
++			if (!d.bitten)
++			{
++			d.bitten = true;
 +			FilmContact c = {};
 +			c.frame = m.touch;
 +			c.attacker = att;
@@ -3217,7 +3435,6 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +			{
 +				d.blockTime[def] = level.time;
 +			}
-+			const int mode = g_SerenityJediEngineMode ? g_SerenityJediEngineMode->integer : 0;
 +			if (!Defend(d, c))
 +			{
 +				return Broken(d, m.line, 1, att, 60);                              // his guard is worn down
@@ -3230,6 +3447,12 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +				{
 +					return Broken(d, m.line, 0, att, 60);                          // his counter is broken, and his stance with it
 +				}
++			}
++			if (!d.twin && g_filmWeight->value > 0)
++			{
++				Bite(d, d.power == 2 ? 75 : d.power == 1 ? 48 : 26);
++				return GOES_ON;
++			}
 +			}
 +			// out of the clash: a kick, the hilt, the Force
 +			if (const int k = asked(400); k >= 0 && !(d.third >= 0 && d.ent[k] == d.hub && d.shove == 1 && e[k]->client->usercmd.forwardmove < -20)
@@ -3636,7 +3859,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +				}
 +				d.lockFrame = m.from + (m.last - m.from) * 0.5f;
 +				d.turnTime = 0;
-+				d.startTime = level.time;
++				d.startTime = d.goTime = level.time;
 +				d.blend = 1;
 +				VectorCopy(e[0]->currentOrigin, d.from[0]);
 +				VectorCopy(e[1]->currentOrigin, d.from[1]);
@@ -3659,7 +3882,8 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +				d.push[k] = 0;
 +			}
 +			d.balance = Com_Clamp(-1.0f, 1.0f, d.balance + power[att] - power[def]);
-+			const float to = m.last + (d.balance + 1.0f) * 0.5f * (m.from - m.last) + 0.7f * sinf(level.time * 0.021f);
++			const float to = m.last + (d.balance + 1.0f) * 0.5f * (m.from - m.last) + 0.6f * sinf(level.time * 0.021f)
++				+ g_filmWeight->value * (3.6f * sinf(level.time * 0.0031f) + 2.2f * sinf(level.time * 0.0083f + 1.0f));      // neither of them stands still: they lean in, give, and lean in again
 +			d.lockFrame += (Com_Clamp(static_cast<float>(m.from), static_cast<float>(m.last), to) - d.lockFrame) * Q_min(1.0f, dt * 9.0f);
 +			Heat(d, 0.12f * dt);
 +			if (level.time > d.lockSpark)
@@ -3677,7 +3901,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +				}
 +				Clash(d, c);
 +			}
-+			const int held = level.time - d.startTime;
++			const int held = level.time - d.goTime;
 +			if (d.third >= 0 && held > 550 && g_filmFalls->integer)
 +			{
 +				// the other one is coming: the man in the middle has to get out of it now
@@ -3797,6 +4021,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		if (before < m.touch && now >= m.touch)
 +		{
 +			Struck(d, e[att], e[def]);
++			Bite(d, d.power == 2 ? 90 : 60);
 +			SeeAnswer(e[att], e[def], m.line, HIT);
 +			Mood(e[def], e[att], Roll(0.5f));
 +			Drive(d, att, 0.5f);
@@ -3925,7 +4150,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +			Finish(d, -1);
 +			return;
 +		}
-+		if (!d.wholeFilm && !strikes && level.time - d.startTime > 500)
++		if (!d.wholeFilm && !strikes && level.time - d.goTime > 500)
 +		{
 +			for (int k = 0; k < 2; k++)
 +			{
@@ -3940,7 +4165,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +		// where both stand now, on the real floor and not through walls
 +		vec3_t to[2];
 +		float yaw[2];
-+		const float in = Com_Clamp(0.0f, 1.0f, (level.time - d.startTime) / static_cast<float>(d.blend));
++		const float in = Com_Clamp(0.0f, 1.0f, (level.time - d.goTime) / static_cast<float>(d.blend));
 +		const float ease = in * in * (3.0f - 2.0f * in);
 +		for (int k = 0; k < 2; k++)
 +		{
@@ -3952,7 +4177,7 @@ index 0000000000000000000000000000000000000000..511c967f375297243a396f79f1e5a243
 +			}
 +			to[k][2] = e[k]->currentOrigin[2];
 +			yaw[k] = p.yaw + d.stageYaw;
-+			if (const int since = level.time - d.startTime; d.turnTime > 0 && since < d.turnTime)
++			if (const int since = level.time - d.goTime; d.turnTime > 0 && since < d.turnTime)
 +			{
 +				const float t = Com_Clamp(0.0f, 1.0f, since / static_cast<float>(d.turnTime));
 +				yaw[k] += d.turnBy[k] * (1.0f - t * t * (3.0f - 2.0f * t));                // the hips go round first, the blade follows

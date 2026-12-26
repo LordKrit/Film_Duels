@@ -1,4 +1,4 @@
-FILM DUELS (experimental), 25 Dec 2026, tenth version: kicks, fists, falls, leaps, breakouts for every character, stances after the duel
+FILM DUELS (experimental), 25 Dec 2026, eleventh version: weight in every move, whole exchanges out of the films
 
 Start:   3 Play Film Duels.bat     (the normal game stays as it is: g_filmCombat is 0 there)
 
@@ -48,6 +48,19 @@ THE HARD MOVES   out of a pause, when the blades are apart. Everybody uses them,
   attack while he lies there  you strike at the man on the floor. He parries lying down (hold block, if it is you), kicks
                               you off and is up again
   g_filmFalls 0: nobody falls, kicks and pushes only throw him back as before
+
+WHOLE EXCHANGES   as they were fought in front of the camera, picture by picture
+  Six come from the stunt tests for Anakin and Dooku, three from the duel of the fates (Maul with the staff).
+  block + attack + forward    you begin one, out of a pause. The others begin them by themselves
+  while it runs               attack at a touch: you leave it with a strike of your own. A touch can also be missed: then it hits
+  g_filmExchange 0/1/2        never / now and then / often
+
+WEIGHT
+  Every move has been made again so that the body carries it: the weight lies over the feet, he pushes off before he
+  strikes, sinks into the touch and needs a step to catch himself.
+  In the game: a strike gathers itself slowly and then comes faster, and the blades stick together for a moment when they
+  meet, the longer the harder it was.
+  g_filmWeight 1              0 off, 1 as made, 2 twice as much
 
 GETTING OUT OF A BLADE LOCK   everybody has his own way. Press attack again and again, hold forward
   Dooku                       turns the blades down and aside, and the open hand at your chest
@@ -163,6 +176,8 @@ SETTINGS
   g_filmCombat 0/1/2      off / those with a form of their own / everybody. Change it before loading a map.
   g_filmForm 0            your form (see THE FORMS)
   g_filmAggression 1      0 patient, 1 as in the films, 2 without mercy
+  g_filmWeight 1          how heavy the blades are (0 to 2)
+  g_filmExchange 1        whole exchanges out of the films: 0 never, 1 now and then, 2 often
   g_filmFalls 1/0         kicks, fists and the Force can put a man on the floor
   g_filmTwo 1/0           a second man may join
   g_filmStaffBreak 1/0    a staff can be cut
