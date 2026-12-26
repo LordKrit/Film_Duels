@@ -2,9 +2,12 @@ FILM DUELS (experimental), 25 Dec 2026, eleventh version: weight in every move, 
 
 Install: 2 Install Film Duels.bat     (for Update 9 of 25 December)
 Remove:  4 Remove Film Duels.bat
+Files:   zzz_zz_zz_zz_zz_film_duels.pk3 and zzz_zz_zz_zz_zz_film_duels_face.pk3 (the clips for characters with the face
+         skeleton, such as Maul). Both go into the MD folder, the installer does that.
 Start:   3 Play Film Duels.bat     (the normal game stays as it is: g_filmCombat is 0 there)
 
 HOW A DUEL STARTS
+If two fight and somebody can never have a duel, the console says once why ("Film duel: not with ...").
 You fight as always in Movie Duels. When blades clash between two who have a form of their own (Mace, Sidious, Dooku,
 Anakin, Vader, Obi-Wan, Qui-Gon, Maul), a duel can grow out of it:
 35 % for the first clash, more with every further clash. Afterwards there are about 6 seconds of normal fighting.

@@ -245,6 +245,7 @@ namespace
 	cvar_t* g_filmExchange = nullptr;
 	int clashCount[MAX_GENTITIES];
 	int clashTime[MAX_GENTITIES];
+	int saidTime[MAX_GENTITIES] = {};                                            // told the player why he cannot
 	int seenFlash = 0;
 
 	void Cvars()
@@ -558,6 +559,46 @@ namespace
 		return !ps.dualSabers && ps.saber[0].numBlades == 2 && ps.saber[0].blade[0].active && ps.saber[0].blade[1].active;
 	}
 
+	// how many frames a skeleton file holds. animation.cfg only says how many there should be: the face skeleton
+	// (pal_f9) lives in the same folder as _humanoid and shares its animation.cfg, but it is a file of its own
+	int FramesIn(const char* gla)
+	{
+		struct Known { char name[MAX_QPATH]; int frames; };
+		static std::vector<Known> known;
+		for (const Known& k : known)
+		{
+			if (!Q_stricmp(k.name, gla))
+			{
+				return k.frames;
+			}
+		}
+		Known k = {};
+		Q_strncpyz(k.name, gla, sizeof k.name);
+		fileHandle_t f = 0;
+		int head[20] = {};                                                       // ident, version, name[64], scale, number of frames
+		static_assert(sizeof head == 80, "the head of a .gla");
+		if (gi.FS_FOpenFile(va("%s.gla", gla), &f, FS_READ) > static_cast<int>(sizeof head) && f)
+		{
+			if (gi.FS_Read(head, sizeof head, f) == static_cast<int>(sizeof head))
+			{
+				k.frames = head[19];
+			}
+		}
+		if (f)
+		{
+			gi.FS_FCloseFile(f);
+		}
+		known.push_back(k);
+		return k.frames;
+	}
+
+	const char* SkeletonOf(const gentity_t* ent)
+	{
+		const char* gla = ent->ghoul2.size() && ent->playerModel >= 0 && ent->playerModel < ent->ghoul2.size()
+			? gi.G2API_GetGLAName(&const_cast<gentity_t*>(ent)->ghoul2[ent->playerModel]) : nullptr;
+		return gla ? gla : "";
+	}
+
 	bool HasForm(const gentity_t* ent, const int form)
 	{
 		const int set = ent->client->clientInfo.animFileIndex;
@@ -574,11 +615,18 @@ namespace
 		}
 		if (form != FORM_VII)
 		{
-			// a few models bring a skeleton file of their own. Those have the clips of the first set, not the forms
-			const char* gla = ent->ghoul2.size() ? gi.G2API_GetGLAName(&const_cast<gentity_t*>(ent)->ghoul2[ent->playerModel]) : nullptr;
-			if (gla && !strstr(gla, "_humanoid/_humanoid"))
+			// a few models bring a skeleton file of their own: the forms must be in that file too, not only in the list
+			const char* gla = SkeletonOf(ent);
+			if (gla[0] && !strstr(gla, "_humanoid/_humanoid"))
 			{
-				return false;
+				for (const int a : formAnim[form])
+				{
+					const animation_t& clip = level.knownAnimFileSets[set].animations[a];
+					if (clip.firstFrame + clip.numFrames > FramesIn(gla))
+					{
+						return false;
+					}
+				}
 			}
 		}
 		return true;
@@ -688,6 +736,33 @@ namespace
 			return false;
 		}
 		return Clip(ent, 0) && Clip(ent, 1);
+	}
+
+	// why he cannot: nullptr if he can, or if it is only for the moment (in the air, on the floor, blade off)
+	const char* WhyNever(const gentity_t* ent)
+	{
+		if (!ent || !ent->client || !ent->inuse || ent->health <= 0 || ent->client->ps.weapon != WP_SABER || !ent->client->ps.SaberActive() || Fit(ent))
+		{
+			return nullptr;
+		}
+		const playerState_t& ps = ent->client->ps;
+		if (ps.dualSabers)
+		{
+			return "two sabers, there are no moves for that yet";
+		}
+		if (ps.saber[0].numBlades < 1 || ps.saber[0].numBlades > 2)
+		{
+			return "his saber has more than two blades";
+		}
+		if (Staff(ent) && !HasForm(ent, FORM_STAFF))
+		{
+			return "his skeleton file has no moves for the staff. Is zzz_zz_zz_zz_zz_film_duels_face.pk3 in the MD folder?";
+		}
+		if (!Clip(ent, 0, DECK_STRIKES) || !Clip(ent, 1, DECK_STRIKES) || !Clip(ent, 0) || !Clip(ent, 1))
+		{
+			return "his skeleton has no film duel moves";
+		}
+		return nullptr;
 	}
 
 	float ModelScale(const gentity_t* ent)
@@ -4166,6 +4241,15 @@ namespace
 		for (int i = 0; i < globals.num_entities; i++)
 		{
 			gentity_t* e = Ent(i);
+			if (e && e->client && Distance(e->currentOrigin, g_saberFlashPos) < 80 && (saidTime[i] > level.time || !saidTime[i] || level.time - saidTime[i] > 120000))
+			{
+				// say it once if somebody fights here who can never have a duel, or nobody finds out why nothing happens
+				if (const char* why = WhyNever(e))
+				{
+					saidTime[i] = level.time;
+					gi.Printf(S_COLOR_YELLOW "Film duel: not with %s: %s (%s)\n", e->NPC_type ? e->NPC_type : i ? "him" : "you", why, SkeletonOf(e));
+				}
+			}
 			if (!e || !Fit(e) || DuelOf(e) || cooldown[i] > level.time || Distance(e->currentOrigin, g_saberFlashPos) > 80)
 			{
 				continue;
@@ -4297,6 +4381,13 @@ namespace
 		if (!ok || !Strikes() || !StartStrike(found[1], found[0], true))
 		{
 			gi.Printf(S_COLOR_YELLOW "Film duel: they cannot fight like this (a lit saber each, on the ground, and the _humanoid skeleton)\n");
+			for (int k = 0; k < spawning.count; k++)
+			{
+				if (const char* why = WhyNever(found[k]))
+				{
+					gi.Printf(S_COLOR_YELLOW "  %s: %s (%s)\n", spawning.type[k], why, SkeletonOf(found[k]));
+				}
+			}
 			return;
 		}
 		for (int k = 0; k < spawning.count; k++)
@@ -4353,6 +4444,7 @@ void MD_FilmDuel_Frame()
 			m = Mind();
 		}
 		memset(clashTime, 0, sizeof clashTime);
+		memset(saidTime, 0, sizeof saidTime);
 		for (Solo& x : solos)
 		{
 			x.ent = -1;

@@ -9,6 +9,9 @@ if not defined GD set "GD=D:\Steam\steamapps\common\Jedi Academy\GameData"
 set "BK=%GD%\backup-before-film-duels-dec25"
 set "PACK=zzz_zz_zz_zz_zz_film_duels.pk3"
 set "SIZE=362469043"
+rem The same clips for characters with the face skeleton, such as Maul
+set "FACE=zzz_zz_zz_zz_zz_film_duels_face.pk3"
+set "FSIZE=150520341"
 set "LOG=%HERE%film_duels_log.txt"
 echo Started %DATE% %TIME% > "%LOG%"
 echo.
@@ -30,6 +33,18 @@ if "!S0!"=="%SIZE%" goto packok
 set "WHAT=%PACK% is missing or not complete"
 goto bad
 :packok
+call :size "%HERE%%FACE%"
+if "!S0!"=="%FSIZE%" goto faceok
+set "CP=%HERE%clips_pack\%FACE%"
+if not exist "%CP%.002" goto facebad
+echo       putting the clips for the face skeleton together...
+copy /b /y "%CP%.001"+"%CP%.002" "%HERE%%FACE%" >> "%LOG%" 2>&1
+call :size "%HERE%%FACE%"
+if "!S0!"=="%FSIZE%" goto faceok
+:facebad
+set "WHAT=%FACE% is missing or not complete"
+goto bad
+:faceok
 set "WHAT=src_film_duels.zip is missing"
 if not exist "%HERE%src_film_duels.zip" goto bad
 set "WHAT=the source of the 25 December build was not found. Set the folder MD9 at the top of this file"
@@ -75,6 +90,8 @@ echo %DATE% %TIME% > "%BK%\done.txt"
 echo  4/4  installing...
 set "WHAT=a file could not be copied. Is the disk full, or the game still open?"
 copy /y "%HERE%%PACK%" "%GD%\MD\" >> "%LOG%" 2>&1
+if errorlevel 1 goto bad
+copy /y "%HERE%%FACE%" "%GD%\MD\" >> "%LOG%" 2>&1
 if errorlevel 1 goto bad
 copy /y "%HERE%out\MovieDuels-gamex86_64.dll" "%GD%\!MOD!" >> "%LOG%" 2>&1
 if errorlevel 1 goto bad

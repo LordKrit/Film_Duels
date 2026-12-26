@@ -108,6 +108,9 @@ The turn stays below the professional value on purpose: the game blends stored f
 
 `unwind.py`: a turn can be solved the wrong way about and then snaps round within three pictures. It finds those places and turns hips and chest the short way.
 
+## Skeleton files
+`_humanoid`, `pal_f9` and `plag_face9` lie in one folder and share one `animation.cfg`, but each `.gla` holds its own frames. A clip in the list is not proof that a character has it: `HasForm` reads the number of frames from the file itself (`FramesIn`). `strikes/face14.py` puts the forms into `pal_f9` on the same frame numbers. If somebody can never have a duel, the console says why once (`WhyNever`).
+
 ## Not tested yet
 This version in the running game; how fair the held wind-ups feel; how often real clashes start a duel; evasions with a real player; tight maps and floor edges; other pairs (`g_filmCombat 2`).
 

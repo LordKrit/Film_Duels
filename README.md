@@ -29,13 +29,16 @@ For **Update 9 of 25 December** (upstream [`a57167c`](https://github.com/Jacesol
 The clips pack `zzz_zz_zz_zz_zz_film_duels.pk3` (362,469,043 bytes) lies in `install/clips_pack` in four pieces, because GitHub takes no files over 100 MB. The installer puts them together. By hand: run `install/Put the clips pack together.bat`, or on Linux `cat zzz*.pk3.* > zzz_zz_zz_zz_zz_film_duels.pk3`.
 SHA-256: `124f105e586d5a249024f77d7c7ea0a572d1ce9ef726869ffa790e0ac738dc83`
 
+A second pack, `zzz_zz_zz_zz_zz_film_duels_face.pk3` (150,520,341 bytes, two pieces), holds the same clips for characters with the face skeleton `pal_f9` of [Face9](https://github.com/LordKrit/Face9). It is only needed if such a character fights with a staff or in the one-handed form, for example a Maul on that skeleton. The installer handles both.
+SHA-256: `5a1f3007f67ee5da9a5537dded280bb0046a07198958848b7a3f7f2e2dd0e869`
+
 **With the installer** (Windows, Visual Studio 2022 with C++):
 1. Get the Movie Duels source and put the patch into it: `git apply source/patch/film_duels_for_update9_a57167c.patch`. Skip this if your source already has Film Duels.
 2. Configure it once with CMake. The installer expects a folder with `src` (the source) and `build` in it.
 3. Set the two folders at the top of `install/2 Install Film Duels.bat`, close the game and run it. It builds the game module, keeps your old one in `GameData\backup-before-film-duels-dec25`, and installs.
 4. Start with `3 Play Film Duels.bat`. `4 Remove Film Duels.bat` takes the clips out again.
 
-**By hand:** patch the source, build `MovieDuels-gamex86_64`, put it into GameData in place of the old one, put the clips pack into `GameData\MD`, and start the game with `+set helpusobi 1 +set g_filmCombat 1`.
+**By hand:** patch the source, build `MovieDuels-gamex86_64`, put it into GameData in place of the old one, put both clips packs into `GameData\MD`, and start the game with `+set helpusobi 1 +set g_filmCombat 1`.
 
 The patched module for `a57167c` was built completely with GCC (which needs one unrelated line of `bg_pmove.c` changed; Visual Studio does not). The same combat code builds with Visual Studio in the author's own Update 9 build.
 
