@@ -8,7 +8,8 @@ Films: [`videos/Weight and film exchanges.mp4`](videos/Weight%20and%20film%20exc
 
 ## What it does
 - **Eight strikes**, one for every direction key, each with its parry. Every strike goes straight into every other one, by either man.
-- **Five forms:** Juyo (Mace, Sidious), Makashi with one hand (Dooku), Djem So (Anakin, Vader), Soresu (Obi-Wan, Qui-Gon), Juyo with the staff (Maul and every double-bladed saber). Any form fights any other one, on any model with Movie Duels' normal skeleton.
+- **Five forms:** Juyo (Mace, Sidious), Makashi with one hand (Dooku), Djem So (Anakin, Luke), Soresu (Obi-Wan, Qui-Gon), Juyo with the staff (Maul and every double-bladed saber). Any form fights any other one, on any model with Movie Duels' normal skeleton.
+- **Vader's own form** (31 December): one arm, tall and heavy, taken from the films shot by shot, made for his size in the game (113 %). Clips and installer in [`install/vader`](install/vader), tools in [`tools/vader`](tools/vader), the duel code for Build 18 with his form is `md_filmduel_build18.cpp`. The installer renews the clips of a Film Duels that already has his form.
 - **Hard moves:** leaps, turning strikes, a guard beaten open, kicks, fists and the Force that put a man on the floor, the fight down there, and a breakout of the blade lock for every character.
 - **Weight:** every move was solved again with the physics of the body in it: the centre of mass, the pressure under the soles, falling when both feet are up. Strikes gather slowly and come fast, blades stick for a moment when they meet.
 - **Whole exchanges:** nine short fights from the stunt tests and The Phantom Menace, matched picture by picture, with every touch open to a way out.
