@@ -22,7 +22,7 @@ def smooth(x,sg,RU):
     y=np.array(x,float)
     for a,b in RU:y[a:b]=gf(y[a:b],sg,axis=0,mode='nearest') if b-a>1 else y[a:b]
     return y
-RAW=False
+RAW=False;WF=1.6
 def setup(w):
     o=1-w;B=BW[w][0];get=lambda f,k,q=w:B[f'{f}_{q}_{k}'].astype(float)
     pel=get('STRIKES','pelvis');cut=np.r_[False,np.linalg.norm(np.diff(pel,axis=0),axis=1)>14];RU=runs(cut)
@@ -62,8 +62,9 @@ def setup(w):
         if turn[a[5]:a[7]+1].max()>100:
             STY[a[5]:a[7]+1]=0;KEY=[k for k in KEY if not a[5]<=k[0]<=a[7]];notes['turning '+a[0]]+=1
     K_=STY<.5;DJ[K_]=1
-    # his own way to every shared touch (touchfit.py)
     import os,pickle
+    FM={i:q for i,q in pickle.load(open(f'/tmp/vs/mesh_{w}.pkl','rb'))[0].items() if STY[i]>.5} if os.path.exists(f'/tmp/vs/mesh_{w}.pkl') and not RAW else {};notes['film frames']=len(FM)
+    # his own way to every shared touch (touchfit.py)
     TF=pickle.load(open('/tmp/vs/touch.pkl','rb')) if os.path.exists('/tmp/vs/touch.pkl') and not RAW else {};FIT={}
     for k,ln,fm,sw,who,a,t,e in frames(ids[:7]+('answer',)):
         if (w,'P' if k=='press' else 'S',ln,who==w) in TF:FIT[t]=TF[w,'P' if k=='press' else 'S',ln,who==w]
@@ -124,6 +125,7 @@ def setup(w):
         for i in range(a_[5]+4,a_[7]-3,3):LK[i]=2.
     for a_ in frames(('shove','recover')):
         for i in range(a_[5]+2,a_[7]-1,4):LK.setdefault(i,4.)
+    for i,q in FM.items():LK[i]=q[3]
     LN=np.full(N,1.)
     for a_,b_ in RU:
         f=[i for i in sorted(LK) if a_<=i<b_]
@@ -136,6 +138,9 @@ def setup(w):
     ky=collections.defaultdict(list);tb=sorted(TOU)
     for i in tb:ky[i].append((FIT[i]['yaw'] if i in FIT else (yb[i]+180)%360-180,1.))
     for i,p,amp,wt,two in KEY:ky[int(i)].append((p[2] if amp>.99 else p[2]*amp+np.interp(i,tb,[FIT[j]['yaw'] if j in FIT else yb[j] for j in tb])*(1-amp),1.))
+    for i,q in FM.items():
+        if i not in TOU:ky[i]=[(q[2],1.)]
+    KEY=[k for k in KEY if int(k[0]) not in FM]
     y=yb.copy()
     for a,b in RU:
         f=np.array([i for i in sorted(ky) if a<=i<b]+[]);
@@ -168,7 +173,7 @@ def setup(w):
         un=E[t].T@q['u'];g[t]=g[t]+u[t]*q['s0']*K-un*q['s']*K;u[t]=un;gl[t]=E[t]@(g[t]-sm[t])/K;ul[t]=q['u']
     T0=set(TOU);tm=np.zeros(N);tm[tb]=1;near=mxf(tm,5);c_=np.where(near>0,0,c_);c_=smooth(c_,1.5,RU)[:,None];gt=gl*(1-c_)+gg*c_;ut=nz(ul*(1-c_)+gu*c_)
     lw=np.linalg.norm(get('DJEMSO','lhand')-get('DJEMSO','g'),axis=1);two=np.where(TWO>0,1.,np.where(K_&(smooth(lw,1,RU)<13.5),1.,0.));two=smooth(two,2.2,RU)
-    return dict(RU=RU,cut=cut,sty=sty,E=E,P=P,feet=feet,Rp=Rp,Rc=Rc,sm=sm,gt=gt,ut=ut,KEY=KEY,tb=np.array(tb),g=g,u=u,two=two,K_=K_,D=D[:,0],notes=notes,yb=yb,y=y,dj=dj,Rt=Rtn,LN=LN,STEPS=STEPS,bl=bl,TOU=TOU)
+    return dict(RU=RU,cut=cut,sty=sty,E=E,P=P,feet=feet,Rp=Rp,Rc=Rc,sm=sm,gt=gt,ut=ut,KEY=KEY,tb=np.array(tb),g=g,u=u,two=two,K_=K_,D=D[:,0],notes=notes,yb=yb,y=y,dj=dj,Rt=Rtn,LN=LN,STEPS=STEPS,bl=bl,TOU=TOU,FM=FM)
 def solve(w,it=5000,REP=None):
     B=BW[w][0];S=setup(w);o=1-w;A=lambda x:jnp.array(x,jnp.float32);E=S['E'];sm=S['sm']/K;P=S['P']/K;Rc=S['Rc'].as_matrix();shR=sm-Rc[:,:,0]*.16;shL=sm+Rc[:,:,0]*.16;tb=S['tb'];print('role',w,dict(S['notes']),'runs',len(S['RU']),'styled',S['sty'].mean().round(2),'keys',len(S['KEY']),'touches',len(tb))
     loc=lambda v:np.einsum('nji,nj->ni',E,v);G=sm+loc(S['gt']);U=loc(S['ut'])
@@ -193,12 +198,16 @@ def solve(w,it=5000,REP=None):
                 b0=ul[q];an=np.degrees(np.arccos(np.clip(b0@u,-1,1)))
                 if an>mxd:ax_=np.cross(b0,u);ax_=nz(ax_ if np.linalg.norm(ax_)>.05 else np.cross(b0,[0,0,1.]));u=R.from_rotvec(ax_*np.radians(mxd)).apply(b0)
         kg.append(sm[i]+E[i].T@g);ku.append(E[i].T@u);kw.append(wt)
+    rp_=set(int(i) for i in REP[0]) if REP is not None else set()
+    for i,q in S['FM'].items():                       # captured motion, frame by frame
+        if i in rp_ or i in S['TOU']:continue
+        ki=np.r_[ki,i];kg.append(sm[i]+E[i].T@q[0]);ku.append(E[i].T@q[1]);kw.append(WF)
     if REP is not None:       # comfort repair: frames where the wrist was asked too much get a blade nearby that the arm can do
         for i,g_,u_ in [q for q in zip(*REP) if int(q[0]) not in tset]:ki=np.r_[ki,int(i)];kg.append(g_);ku.append(u_);kw.append(2.5);wb[int(i)]=.02
     # after a blow his arm stands: the other man's blade gives, his does not
     ts_=set(tb.tolist())
     for i in tb:
-        if S['sty'][i]<.5 or any((i+d) in ts_ or i+d>=N or S['cut'][min(i+d,N-1)] for d in range(1,8)):continue
+        if S['sty'][i]<.5 or any((i+d) in ts_ or i+d>=N or S['cut'][min(i+d,N-1)] for d in range(1,8)) or i+2 in S['FM']:continue
         for d,wt_ in((2,2.),(3,1.)):kg.append(sm[i+d]+E[i+d].T@gl[i]);ku.append(E[i+d].T@ul[i]);kw.append(wt_);ki=np.r_[ki,i+d]
     kg=A(np.array(kg));ku=A(np.array(ku));kw=A(np.array(kw));kij=jnp.array(ki)
     G0=G.copy();U0=U.copy()

@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-title Vader, fourth pass: undo
+title Vader, fifth pass: undo
 cd /d "%~dp0"
 set "WHAT=Movie Duels is running. Close the game and the launcher and start this again"
 tasklist 2>nul | find /i "MovieDuels-" >nul && goto bad
@@ -12,7 +12,7 @@ if not defined PY goto bad
 echo.
 echo  Putting the pack from before back...
 set "WHAT=see the line above. The installed pack was left as it was"
-%PY% "%~dp0vader4.py" undo > "%~dp0log.txt" 2>&1
+%PY% "%~dp0vader5.py" undo > "%~dp0log.txt" 2>&1
 set "R=!errorlevel!"
 type "%~dp0log.txt"
 if not "!R!"=="0" ( echo STOPPED %DATE% %TIME% >> "%~dp0log.txt" & goto bad )

@@ -1,12 +1,13 @@
-Vader, fourth pass (31 December 2026)
+Vader, fifth pass (31 December 2026)
 
 1. Close the game and the launcher.
-2. Start "Install Vader pass 4.bat". It takes one to three minutes.
+2. Start "Install Vader pass 5.bat". It takes one to three minutes.
 3. Play with "Film Duels.bat" as before.
 
+Pass 5 holds everything from pass 4. Pass 4 does not have to be installed first and is not needed any more.
 "Undo.bat" puts the pack from before back.
 
 Only Vader's own animation frames change, inside MD_FilmDuels\zzz_zz_zz_zz_zz_film_duels_vader.pk3.
 The game files, Jace's Build 18 and all other animations stay as they are.
-Backup: GameData\backup-before-vader-pass4
+Backup: GameData\backup-before-vader-pass5
 The result of the last run is in log.txt.

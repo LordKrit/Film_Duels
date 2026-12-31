@@ -57,3 +57,11 @@ Order: base.py, touchfit.py 0/1, go_v.sh, vrt2.sh, sneak.py, then all.sh.
 - Film guard: hilt 25 cm below the shoulders (in his own scale), not 13. The tracker puts his shoulders 12 to 15 cm too low under the cape; `UP` in shot.py corrects it.
 - No blade through the helmet: the trunk gives way.
 Order: base.py, touchfit.py 0 / 1 (join touch0.pkl and touch1.pkl), run5.sh. Everything with `OWN=1`.
+
+# Fifth pass (31 Dec): the film's motion inside his moves
+- Until pass 4 the set only borrowed single poses from the film; the way between them was made up. `caplib.py` now holds 13 captured phrases (30 pictures a second, hilt, blade, chest turn, lean): the six shots of the third pass and seven new ones: whirl, rise, hammer (Kenobi 3), lunge, low (Kenobi 6), wheel38, across (SC 38).
+- `mesh5.py` takes every stretch between two fixed poses (guard, touch), looks for the piece of film that fits best, stretches it to the time the game gives and pins both ends. A strike only takes a real blow: enough travel, 8.6 m/s at the landing. `vset.py` then follows it frame by frame.
+- One-handed strikes on film motion: 440 of 510 (wheel of SC 38 265, hammer 93, low 42, press 36). Parries 416 of 510. All waits in guard use the small sway of the Empire guard.
+- No fitting film: most low cuts from his right, about half of the two-handed pushes, some parries. They keep pass 4.
+- Speed profile of a swing: pass 4 already had the film's; what changed is the path. Blade travel per strike 2.6 -> 3.4 m, blade at the touch 12-13 -> 13 m/s.
+Order: caplib.py, mesh5.py 11 1.7, run5.sh (never two at once: they share files). Everything with `OWN=1`.
